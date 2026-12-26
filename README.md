@@ -185,6 +185,8 @@ Smooth has no account and sends no usage statistics. These parts use the network
 To notice when you reach a limit, Smooth also reads the end of the session logs of Claude Code and Codex. That stays on your computer,
 as do the clipboard list, your to-dos and your screen time.
 
+Login codes from notifications are never written to the disk unless you pin one, and are gone when Smooth closes.
+
 Calendar addresses and the clipboard list are kept on your computer without encryption, in `%LOCALAPPDATA%\Smooth`. Do not share that
 folder: a secret calendar address lets anyone who has it read the calendar.
 
