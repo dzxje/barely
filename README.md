@@ -43,20 +43,14 @@ player, iCal calendars, AI limits of Claude Code, Codex and T3 Code, the glass a
 
 ## Install and run
 
-You need **Windows 11, 64-bit (x64)**. There is no ready-made program here yet, so build it from the source:
+You need **Windows 11, 64-bit (x64)**. Download `smooth.exe` from the [latest release](https://github.com/dzxje/smooth/releases/latest).
+It is one file, and this tries it beside the Windows taskbar, taking only the Windows key and hiding nothing:
 
-1. Install [Rust](https://rustup.rs) and the Visual Studio C++ build tools (*Desktop development with C++*).
-2. Build it:
+```powershell
+.\smooth.exe --try
+```
 
-   ```powershell
-   cargo build --release
-   ```
-
-3. Try it beside the Windows taskbar. This takes only the Windows key and hides nothing:
-
-   ```powershell
-   .\target\release\smooth.exe --try
-   ```
+New to it? [Getting started](docs/GETTING-STARTED.md) goes through it step by step, including how to get your taskbar back.
 
 | Command | What it does |
 |---|---|
@@ -69,6 +63,9 @@ You need **Windows 11, 64-bit (x64)**. There is no ready-made program here yet, 
 
 When Smooth quits or crashes, a tiny second process puts the Windows taskbar back. If it is still missing, run
 `smooth.exe --restore`.
+
+**To build it yourself**, install [Rust](https://rustup.rs) and the Visual Studio C++ build tools (*Desktop development with C++*), then
+run `cargo build --release`. The program is then in `target\release`.
 
 Settings and data live in `%LOCALAPPDATA%\Smooth`. You can edit `config.toml` there by hand.
 
@@ -122,7 +119,7 @@ as do the clipboard list, your to-dos and your screen time.
 
 ## Known limits
 
-- So far it has run on one build of Windows, 26300.
+- So far it has run on one computer, with Windows 11 build 26300.
 - Not tried: touch screens, input method editors (IME), ARM64, and games in exclusive full screen, including shortcuts in games.
 - While a program that runs as administrator is in front, Windows handles the Windows key and Alt+Tab as usual.
 - Night light and casting rely on parts of Windows that are not fully documented, so a Windows update may break them.

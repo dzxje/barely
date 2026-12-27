@@ -3,6 +3,41 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.0-vi.1
+
+The first release of this personal copy, made from Smooth 0.5.0 by [fursonek](https://github.com/fursonek/smooth). It is not an official
+build.
+
+**To start:** download `smooth.exe`, open a terminal in that folder and run `.\smooth.exe --try`. It then runs beside your taskbar and hides
+nothing. `.\smooth.exe --quit` ends it, and `.\smooth.exe --restore` brings the Windows taskbar back should it ever be missing. More in
+[Getting started](https://github.com/dzxje/smooth/blob/main/docs/GETTING-STARTED.md).
+
+Needs Windows 11, 64-bit. The source is this repository at the tag `v0.5.0-vi.1`, under the GNU GPL, version 3.
+
+### New
+
+- The interface speaks Vietnamese.
+- Shortcuts of your own for 25 functions, under Settings → Shortcuts.
+- One button mutes every microphone, and the bar shows which app is recording.
+- The computer can be kept awake for a while.
+- Panels for casting, pairing Bluetooth devices, night light, accessibility and power.
+- Events from Notion, and reminders before an event.
+- Limits of Antigravity, and limits of Claude Code that update themselves.
+- An alert when a Claude Code session waits for you or is done.
+- The settings can be moved and minimised.
+
+### Better
+
+- Islands are smaller, and their height, spacing and roundness can be set.
+- Processor, memory and disks share one island and one panel.
+- Search takes less room, and Alt+Tab moves more smoothly.
+- The clipboard list has a tab for pictures.
+
+### Known
+
+- This copy does not look for updates.
+- It has only run on one computer so far.
+
 ## 0.5.0
 
 ### New

@@ -7,6 +7,8 @@ use std::fmt;
 pub const REPO: &str = "fursonek/smooth";
 /// This copy has changes of its own. An update would put the original in its place, so nobody looks for one.
 pub const CHANGED: bool = true;
+/// The version of this copy: the one of the original it is made from, and which one of ours.
+pub const OWN: &str = env!("CARGO_PKG_VERSION");
 /// The file of a release that is the program.
 const FILE: &str = "smooth.exe";
 /// Nothing this program has a reason to be bigger than.
@@ -23,7 +25,7 @@ impl Version {
     }
     /// The one that is running.
     pub fn own() -> Version {
-        Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or_default()
+        Version::parse(OWN.split('-').next().unwrap_or(OWN)).unwrap_or_default()
     }
 }
 impl fmt::Display for Version {
@@ -177,7 +179,7 @@ mod tests {
         for bad in ["", "v", "1.2", "1.2.3.4", "0.3.0-beta", "1.+2.3", "1.2.99999999999"] {
             assert_eq!(v(bad), None, "{bad}");
         }
-        assert_eq!(Version::own().to_string(), env!("CARGO_PKG_VERSION"));
+        assert!(OWN.starts_with(&Version::own().to_string()) && Version::own() > Version::default());
     }
     #[test]
     fn a_release() {

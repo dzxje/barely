@@ -6,7 +6,7 @@ use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{plural, tr};
-use smooth_core::release::{Version, CHANGED};
+use smooth_core::release::CHANGED;
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -562,13 +562,13 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("There is no account and no tracking. Notes, codes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(if CHANGED { tr("Nothing by itself. Only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, Notion if you link it, public contributions from GitHub. Web searches open in your browser.") } else { tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, Notion if you link it, public contributions from GitHub. Web searches open in your browser.") });
+            l.note(if CHANGED { tr("AI limits, by asking claude and agy if they are on this computer; you can switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, Notion if you link it, public contributions from GitHub. Web searches open in your browser.") } else { tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, Notion if you link it, public contributions from GitHub. Web searches open in your browser.") });
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
             l.section(smooth_core::APP);
             let u = &st.update;
-            let title = format!("{} {}", tr("Version"), Version::own());
+            let title = format!("{} {}", tr("Version"), smooth_core::release::OWN);
             let last = || u.looked.map_or(String::new(), |t| format!("{} {}", tr("looked at"), st.clock(minutes(t))));
             match (&u.stage, u.newer()) {
                 _ if CHANGED => drop(l.row(&title, tr("A copy with changes of its own, so it does not look for updates"), 0.0)),
@@ -582,6 +582,7 @@ fn rows(l: &mut List, p: Page) {
             if !CHANGED {
                 l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
             }
+            l.button(tr("Source code"), tr("Made from Smooth by fursonek, changed by dzxje"), tr("Open"), Act::Url("https://github.com/dzxje/smooth".into()));
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
