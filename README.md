@@ -2,6 +2,7 @@
 <p align="center">A calmer, better-looking replacement for the Windows 11 taskbar, with everything you reach for all day in one place.</p>
 <p align="center">
   <a href="https://github.com/dzxje/smooth/releases/latest"><b>Download</b></a> ·
+  <a href="https://dzxje.github.io/smooth/"><b>Try it on the web</b></a> ·
   <a href="docs/GETTING-STARTED.md"><b>Getting started</b></a> ·
   <a href="#what-it-can-do"><b>What it can do</b></a> ·
   <a href="#questions"><b>Questions</b></a>
