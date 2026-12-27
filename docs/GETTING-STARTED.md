@@ -62,5 +62,5 @@ Your settings are in `%LOCALAPPDATA%\Smooth`; delete that folder if you do not w
 ## Good to know
 
 - It has only run on one computer so far, so expect rough edges on others.
-- This copy does not update itself. New versions appear on the release page.
+- From 0.5.0-vi.3 on, Smooth updates itself while you are away. *Settings → About* turns that off.
 - If `claude` or `agy` is on your computer, Smooth asks them for your AI limits. Turn that off under *Settings → AI limits*.

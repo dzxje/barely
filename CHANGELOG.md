@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.0-vi.3
+
+### New
+
+- Smooth updates itself. It asks GitHub a few times a day, checks what it downloads, and puts it in place once you have been away from the
+  computer for five minutes. If the new version does not start, the old one takes its place again. Both can be switched off under
+  Settings → About.
+
+If you have 0.5.0-vi.1 or 0.5.0-vi.2, download this one by hand. It is the last time you need to.
+
 ## 0.5.0-vi.2
 
 ### Better

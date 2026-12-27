@@ -144,7 +144,9 @@ about 3 % of one processor core. That comes on top of the Windows taskbar, which
 **Why does Windows warn me?** The program is not signed, as a certificate costs money. The source is all here, and each release shows the
 SHA-256 of its file.
 
-**Does it update itself?** No. New versions appear under [Releases](https://github.com/dzxje/smooth/releases).
+**Does it update itself?** Yes, from 0.5.0-vi.3 on. It asks GitHub a few times a day, checks what it downloads, and puts it in place while you
+are away from the computer. If the new version does not start, the old one comes back. You can switch this off under *Settings → About*.
+Older copies have to be replaced by hand once.
 
 **How do I remove it?** Under *Installed apps* in Windows, or with `smooth.exe --uninstall`. If you never installed it, run
 `.\smooth.exe --uninstall` all the same, which also undoes starting with Windows and the link to Claude Code, then delete the file.
@@ -203,7 +205,7 @@ calendars, AI limits read from Claude Code, Codex and T3 Code, the glass and the
 Changed or added here: Vietnamese; smaller islands with their own height, spacing and roundness, and one island for processor, memory and
 disks; a more compact search; Notion calendars and reminders; panels for casting, Bluetooth pairing, night light and accessibility; screen,
 sleep and lid settings in the power panel; the microphone switch; keep awake; shortcuts of your own; limits of Antigravity and self-updating ones of Claude Code, with alerts; settings that
-can be moved and minimised; less memory after panels close; a new logo; no automatic updates.
+can be moved and minimised; less memory after panels close; a new logo; updates that install themselves.
 
 ## For developers
 

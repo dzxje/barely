@@ -16,7 +16,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::{tr, Tongue};
-use smooth_core::release::{Memory, News, Version, CHANGED};
+use smooth_core::release::{Memory, News, Release, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
@@ -88,6 +88,10 @@ pub enum Tick {
     Record,
     /// Is there a new version?
     Update,
+    /// Is this a good moment to put the new version in place?
+    Install,
+    /// Somebody may be there again to hear which version this is.
+    News,
     /// What an update has left behind can go.
     Clean,
     Save,
@@ -123,6 +127,8 @@ const GIVE_BACK: u32 = 3;
 const CODE: Duration = Duration::from_secs(45);
 /// How often to look for a new version, in milliseconds.
 const LOOK: u64 = 6 * 60 * 60_000;
+/// A new version is put in place once nobody has touched the computer for this long, in seconds.
+const AWAY: u32 = 5 * 60;
 
 /// What must be written to disk.
 #[derive(Default)]
@@ -270,6 +276,14 @@ pub struct App {
     calendars_at: Option<Instant>,
     /// How many times in a row one of them did not answer.
     calendars_missed: u32,
+    /// The update under way was not asked for.
+    unseen: bool,
+    /// When nobody was there at the last look, in seconds.
+    away: Option<i64>,
+    /// Since when a new version waits to be put in place.
+    known: Option<Instant>,
+    /// Not told yet.
+    news: Option<News>,
     /// About updates, from one run to the next.
     memory: Memory,
     /// The pins the order of the apps was made for.
@@ -394,6 +408,10 @@ impl App {
             calendars_at: None,
             calendars_missed: 0,
             memory: store::load(&crate::update::memory_file()),
+            unseen: false,
+            away: None,
+            known: None,
+            news: None,
             pins_were: vec![],
             reminders: Default::default(),
             quit: false,
@@ -775,11 +793,15 @@ impl App {
                 }
             }
             Tick::Update => {
-                if !CHANGED && self.st.cfg.general.updates && !self.st.update.busy() {
-                    crate::update::look(&self.link);
+                if self.st.cfg.general.updates {
+                    if !self.st.update.busy() {
+                        crate::update::look(&self.link);
+                    }
                     self.after(Tick::Update, LOOK);
                 }
             }
+            Tick::Install => self.install_unseen(),
+            Tick::News => self.tell_news(),
             Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
@@ -1291,18 +1313,30 @@ impl App {
                     self.dirty |= topic::UPDATE;
                 }
             }
-            Msg::Updated(Ok(())) => {
+            // Somebody came back while the new version was on its way.
+            Msg::Updated(Ok(false)) => {
+                self.unseen = false;
+                st.update.stage = Stage::Rest;
+                self.dirty |= topic::UPDATE;
+                self.later(Tick::Install, 60_000);
+            }
+            Msg::Updated(Ok(true)) => {
                 st.update.stage = Stage::Ready;
                 self.dirty |= topic::UPDATE;
                 self.keep_timer();
                 self.quit();
             }
             Msg::Updated(Err(e)) => {
-                if self.panel() != Some(&What::Update) {
+                // Nobody asked for one that came by itself. It is tried again after the next look.
+                let unseen = std::mem::take(&mut self.unseen);
+                if self.panel() != Some(&What::Update) && !unseen {
                     self.say(tr("That did not work"), &e);
                 }
                 self.st.update.stage = Stage::Failed(e);
                 self.dirty |= topic::UPDATE;
+                if let Some(v) = self.st.update.newer().map(|r| r.version).filter(|_| unseen) {
+                    self.tell_version(v);
+                }
             }
             Msg::Agents(now) => {
                 if now != st.agents {
@@ -2239,8 +2273,16 @@ impl App {
         self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
         // By then the old copy has seen that this one is well.
         self.after(Tick::Clean, 40_000);
-        let own = own.to_string();
-        match news {
+        self.news = news;
+        self.tell_news();
+    }
+    /// What has become of an update, as soon as somebody is there to read it.
+    fn tell_news(&mut self) {
+        if self.news.is_some() && util::idle_seconds() > 30 {
+            return self.later(Tick::News, 5000);
+        }
+        let own = Version::own().to_string();
+        match self.news.take() {
             Some(News::Updated) => self.say_update(&tr("Smooth is now {}").replace("{}", &own), tr("Click to see what is new")),
             Some(News::Failed(v)) => self.say_update(&tr("Smooth {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
             None => {}
@@ -2255,7 +2297,7 @@ impl App {
         }
     }
     pub fn look_for_update(&mut self) {
-        if !CHANGED && !self.st.update.busy() {
+        if !self.st.update.busy() {
             self.st.update.stage = Stage::Looking;
             self.dirty |= topic::UPDATE;
             crate::update::look(&self.link);
@@ -2282,13 +2324,60 @@ impl App {
         // Told once for each version, and not while somebody wants quiet. A later look tells it then.
         let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
         let looking = asked || matches!(self.panel(), Some(What::Update));
-        if (looking || !self.quiet() && !self.game) && self.memory.tell(v) {
-            let _ = store::save(&crate::update::memory_file(), &self.memory);
-            if looking {
+        if self.installs(v) {
+            self.after(Tick::Install, 1000);
+            // Smooth tells about it once it is there, unless there is no good moment for a whole day.
+            let since = *self.known.get_or_insert_with(Instant::now);
+            if !looking && since.elapsed() < Duration::from_secs(24 * 60 * 60) {
                 return;
             }
+        }
+        if looking {
+            if self.memory.tell(v) {
+                let _ = store::save(&crate::update::memory_file(), &self.memory);
+            }
+        } else {
+            self.tell_version(v);
+        }
+    }
+    /// Once for each version, and not while somebody wants quiet.
+    fn tell_version(&mut self, v: Version) {
+        if !self.quiet() && !self.game && self.memory.tell(v) {
+            let _ = store::save(&crate::update::memory_file(), &self.memory);
             self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
         }
+    }
+    /// Whether this version is put in place without anybody asking.
+    fn installs(&self, v: Version) -> bool {
+        let g = &self.st.cfg.general;
+        g.updates && g.installs && self.memory.may_install(v)
+    }
+    /// The bar is gone for a moment while the new version starts, so that waits until nobody is there and nothing depends on it.
+    fn install_unseen(&mut self) {
+        let Some(r) = self.st.update.newer().filter(|r| self.installs(r.version)).cloned() else { return };
+        if self.st.update.busy() || matches!(self.st.update.stage, Stage::Failed(_)) {
+            return;
+        }
+        let st = &self.st;
+        let watching = st.track.as_ref().is_some_and(|t| t.playing) || st.wins.iter().any(|w| !w.minimized && wins::fullscreen(w.hwnd).is_some());
+        let casting = st.cast.with.is_some() || st.cast.joining.is_some();
+        // Sessions that wait for the user are known to this copy only.
+        let needed = self.game || watching || casting || self.panel().is_some() || st.awake.is_some() || st.timer.is_some() || !st.claude.is_empty();
+        let away = !needed && util::idle_seconds() >= AWAY;
+        // Twice in a row, a minute apart: the time a computer sleeps counts as idle too, and whoever wakes it is there.
+        let before = std::mem::replace(&mut self.away, away.then(util::now));
+        if !away || before.is_none_or(|t| util::now() - t > 90) {
+            return self.later(Tick::Install, 60_000);
+        }
+        self.away = None;
+        self.unseen = true;
+        self.fetch_update(r);
+    }
+    pub fn fetch_update(&mut self, r: Release) {
+        self.st.update.stage = Stage::Fetching(0.0);
+        self.dirty |= topic::UPDATE;
+        let away = if self.unseen { AWAY } else { 0 };
+        crate::update::fetch(&self.link, r, self.run.trial, away);
     }
     /// A timer goes on in the next copy.
     fn keep_timer(&self) {
@@ -2409,6 +2498,9 @@ impl App {
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
+            self.later(Tick::Update, LOOK);
+        } else if now.general.installs && !was.general.installs {
+            self.later(Tick::Install, 1000);
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();

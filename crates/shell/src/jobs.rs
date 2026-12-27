@@ -68,7 +68,8 @@ pub enum Msg {
     /// How much of the new version is here, 0–1.
     Fetched(f32),
     /// It is in place, or what went wrong.
-    Updated(Result<(), String>),
+    /// Whether the new version is in place; not if somebody came back who was meant to be away.
+    Updated(Result<bool, String>),
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.

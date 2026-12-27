@@ -153,6 +153,8 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
+    /// Put them in place while nobody is at the computer.
+    pub installs: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -402,6 +404,7 @@ impl Default for General {
             week_starts_monday: true,
             welcomed: false,
             updates: true,
+            installs: true,
         }
     }
 }
