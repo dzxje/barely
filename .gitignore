@@ -1,3 +1,15 @@
 /target/
 *.pdb
 /out/
+
+# Never for others: keys, sign-ins, and what the program keeps about its user.
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.token
+credentials*.json
+/config.toml
+/*.log
+.claude/
