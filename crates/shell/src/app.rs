@@ -35,8 +35,12 @@ use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Memory kept for speed goes back after so many ms without a panel: sooner, and the next one would start slowly.
-const TRIM: u64 = 180_000;
+/// Memory kept for speed goes back so many ms after a panel closes.
+const TRIM: u64 = 15_000;
+/// And again this often, as painting the bar takes some of it back.
+const TRIM_AGAIN: u64 = 20_000;
+/// How many times nothing was open until pictures only panels show go as well: about three minutes.
+const RESTED: u32 = 10;
 
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,6 +198,8 @@ pub struct App {
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
+    /// Memory was given back this often since something was open.
+    rests: u32,
     /// The settings had the keyboard when a panel opened over them.
     pub over: bool,
     /// The app whose session of Claude Code was last told about, and when.
@@ -344,6 +350,7 @@ impl App {
             used_up: HashMap::new(),
             agents_at: None,
             over: false,
+            rests: 0,
             told_by: (String::new(), Instant::now()),
             hover: None,
             pointer: None,
@@ -409,6 +416,7 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.after(Tick::Trim, TRIM);
         a.arrived();
         // This program may have moved since the hooks were set.
         if a.st.cfg.alerts.claude != Agents::Off && !run.hands_off {
@@ -804,11 +812,20 @@ impl App {
             Tick::Restyle => self.restyle(),
             Tick::Display => self.rebuild(),
             Tick::Trim => {
-                if self.shown.panel.is_none() && self.shown.window.is_none() {
-                    self.thin_out();
+                if self.shown.panel.is_none() {
+                    self.st.icons.borrow().values().flatten().for_each(|b| b.rest());
                     self.gfx.trim();
-                    util::give_back();
+                    if self.shown.window.is_none() {
+                        self.rests += 1;
+                        self.thin_out();
+                        // Whoever comes back soon finds the small pictures still there.
+                        if self.rests == RESTED {
+                            self.st.icons.borrow_mut().retain(|k, _| !k.starts_with("preview:") && !k.starts_with("wall:"));
+                        }
+                        util::give_back();
+                    }
                 }
+                self.after(Tick::Trim, TRIM_AGAIN);
             }
             Tick::TrayClick => self.tray_click = None,
             Tick::TrayMenu => self.tray_foreground(true),
@@ -1918,7 +1935,7 @@ impl App {
         self.soft = false;
         self.switch_cursor = None;
         self.dirty |= topic::VIEW;
-        self.later(Tick::Trim, TRIM);
+        self.rest_soon();
         if back && std::mem::take(&mut self.over) && self.shown.window.is_some() {
             return self.keyboard_to_window();
         }
@@ -1929,6 +1946,11 @@ impl App {
         if self.shown.window.is_none() {
             self.before = 0;
         }
+    }
+    /// Something was closed: what it needed goes back in a moment.
+    pub fn rest_soon(&mut self) {
+        self.rests = 0;
+        self.later(Tick::Trim, TRIM);
     }
     pub fn forget_password(&mut self) {
         self.st.wifi_ask = None;

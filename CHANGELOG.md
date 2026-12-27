@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.0-vi.2
+
+### Better
+
+- Smooth gives back the memory a panel needed soon after it closes, and keeps doing so. On the computer it was measured on, with two
+  screens, that is 39 MB instead of 62 MB.
+
 ## 0.5.0-vi.1
 
 The first release of this personal copy, made from Smooth 0.5.0 by [fursonek](https://github.com/fursonek/smooth). It is not an official

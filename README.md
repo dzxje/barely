@@ -37,6 +37,7 @@ player, iCal calendars, AI limits of Claude Code, Codex and T3 Code, the glass a
 | **Custom shortcuts** | Your own keys for 25 functions |
 | **Claude Code and Antigravity** | Numbers that update themselves by asking Claude Code directly, limits of Antigravity as well, and an alert when a Claude Code session waits for you or is done |
 | **Settings window** | Can be moved and minimised, and stays open when you click elsewhere |
+| **Memory** | Gives back what panels needed about 15 seconds after they close: 39 MB instead of 62 MB afterwards, measured on two screens |
 | **More** | Smoother Alt+Tab, a pictures tab in the clipboard list, a new logo, no automatic updates |
 
 ![Settings for the islands and for shortcuts](docs/images/settings.png)

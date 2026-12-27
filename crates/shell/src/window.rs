@@ -77,6 +77,7 @@ impl App {
         self.shown.tip = None;
         self.shown.gripped = false;
         self.forget_password();
+        self.rest_soon();
         self.dirty |= topic::VIEW;
         let mine = wins::foreground();
         if back && self.before != 0 && self.screens.iter().any(|s| s.input == mine) && wins::exists(self.before) {
