@@ -1,183 +1,184 @@
-<h1 align="center">Smooth – bản tiếng Việt của dzxje</h1>
-<p align="center">Thanh tác vụ, menu Start, Alt+Tab và cài đặt nhanh cho Windows 11, gom lại thành những viên nang kính.</p>
+<h1 align="center">Smooth, dzxje's edition</h1>
+<p align="center">The taskbar, Start menu, Alt+Tab and quick settings of Windows 11, as a few islands of glass.</p>
 
-![Bảng chính, cài đặt nhanh, bảng hệ thống và thanh viên nang](docs/images/vi/tong-quan.png)
+![The home panel, quick settings, the system panel and the bar](docs/images/overview.png)
 
 > [!IMPORTANT]
-> Đây là **bản sửa đổi cá nhân** của [fursonek/smooth](https://github.com/fursonek/smooth), dựa trên phiên bản 0.5.0.
-> Đây không phải bản chính thức, và tác giả gốc không chịu trách nhiệm về những gì được sửa ở đây.
-> Muốn dùng bản gốc, hãy tải ở [kho của tác giả](https://github.com/fursonek/smooth/releases/latest). Xem thêm [Nguồn và ghi công](#nguồn-và-ghi-công).
+> This is a **personal, modified copy** of [fursonek/smooth](https://github.com/fursonek/smooth), based on version 0.5.0.
+> It is not an official build, and the original author is not responsible for what was changed here.
+> For the original, go to [the author's releases](https://github.com/fursonek/smooth/releases/latest). See [Sources and credits](#sources-and-credits).
 
-- [Có gì khác bản gốc](#có-gì-khác-bản-gốc)
-- [Cài và chạy](#cài-và-chạy)
-- [Phím tắt](#phím-tắt)
-- [Kết nối lịch và giới hạn AI](#kết-nối-lịch-và-giới-hạn-ai)
-- [Riêng tư](#riêng-tư)
-- [Hạn chế đã biết](#hạn-chế-đã-biết)
-- [Mã nguồn](#mã-nguồn)
-- [Nguồn và ghi công](#nguồn-và-ghi-công)
-- [Giấy phép](#giấy-phép)
+- [What is different here](#what-is-different-here)
+- [Install and run](#install-and-run)
+- [Shortcuts](#shortcuts)
+- [Calendars and AI limits](#calendars-and-ai-limits)
+- [Privacy](#privacy)
+- [Known limits](#known-limits)
+- [The code](#the-code)
+- [Sources and credits](#sources-and-credits)
+- [Licence](#licence)
 
-## Có gì khác bản gốc
+## What is different here
 
-Phần nền là của bản gốc: thanh viên nang, menu Start, Alt+Tab có hình cửa sổ thật, cài đặt nhanh, kho tạm, trình phát nhạc, lịch
-iCal, giới hạn AI của Claude Code, Codex và T3 Code, hiệu ứng kính và chuyển động. Bản này sửa và thêm:
+The foundation is the original: the bar of islands, the Start menu, Alt+Tab with live windows, quick settings, the stash, the music
+player, iCal calendars, AI limits of Claude Code, Codex and T3 Code, the glass and the movement. This copy changes and adds:
 
 | | |
 |---|---|
-| **Tiếng Việt** | Toàn bộ giao diện, cạnh tiếng Anh và tiếng Ba Lan có sẵn |
-| **Viên nang** | Nhỏ gọn hơn; chỉnh được chiều cao, khoảng cách và độ bo góc; bộ xử lý, bộ nhớ và ổ đĩa gộp chung một viên và một bảng |
-| **Tìm kiếm** | Ô tìm kiếm gọn hơn sau khi bấm phím Windows |
-| **Lịch** | Đọc thêm cơ sở dữ liệu Notion, và nhắc trước sự kiện |
-| **Truyền màn hình** | Bảng riêng để tìm và nối màn hình không dây |
-| **Bluetooth** | Nối lại và ghép đôi thiết bị ngay trong bảng |
-| **Micro** | Tắt mọi micro bằng một nút, và biết ứng dụng nào đang thu |
-| **Giữ thức** | Không cho máy ngủ trong 30 phút, 1 giờ, 2 giờ hoặc đến khi tự tắt |
-| **Ánh sáng đêm, trợ năng, nguồn** | Chỉnh trong bảng riêng, không phải mở Cài đặt Windows |
-| **Phím tắt** | Gán phím riêng cho 25 chức năng |
-| **Claude Code và Antigravity** | Số liệu tự cập nhật bằng cách hỏi thẳng Claude Code, thêm giới hạn của Antigravity; báo khi một phiên Claude Code đang chờ bạn hoặc đã xong |
-| **Cửa sổ Cài đặt** | Kéo đi, thu nhỏ, và vẫn mở khi bạn bấm sang chỗ khác |
-| **Khác** | Alt+Tab mượt hơn, thẻ ảnh trong danh sách đã sao chép, logo mới, không tự tìm bản cập nhật |
+| **Vietnamese** | The whole interface, next to English and Polish |
+| **Islands** | Smaller, with a height, spacing and roundness you can set; processor, memory and disks share one island and one panel |
+| **Search** | A more compact box after pressing the Windows key |
+| **Calendars** | Also reads Notion databases, and reminds you before an event |
+| **Casting** | A panel of its own to find and connect wireless displays |
+| **Bluetooth** | Reconnect and pair devices right in the panel |
+| **Microphone** | Mute every microphone with one button, and see which app is recording |
+| **Keep awake** | No sleep for 30 minutes, 1 hour, 2 hours, or until you turn it off |
+| **Night light, accessibility, power** | Set in panels of their own instead of Windows Settings |
+| **Custom shortcuts** | Your own keys for 25 functions |
+| **Claude Code and Antigravity** | Numbers that update themselves by asking Claude Code directly, limits of Antigravity as well, and an alert when a Claude Code session waits for you or is done |
+| **Settings window** | Can be moved and minimised, and stays open when you click elsewhere |
+| **More** | Smoother Alt+Tab, a pictures tab in the clipboard list, a new logo, no automatic updates |
 
-![Cài đặt viên nang và phím tắt](docs/images/vi/cai-dat.png)
+![Settings for the islands and for shortcuts](docs/images/settings.png)
 
-## Cài và chạy
+## Install and run
 
-Cần **Windows 11, 64-bit (x64)**. Kho này không có sẵn file chạy, bạn tự dựng từ mã nguồn:
+You need **Windows 11, 64-bit (x64)**. There is no ready-made program here yet, so build it from the source:
 
-1. Cài [Rust](https://rustup.rs) và bộ công cụ C++ của Visual Studio (*Desktop development with C++*).
-2. Dựng chương trình:
+1. Install [Rust](https://rustup.rs) and the Visual Studio C++ build tools (*Desktop development with C++*).
+2. Build it:
 
    ```powershell
    cargo build --release
    ```
 
-3. Chạy thử cạnh thanh tác vụ của Windows. Cách này chỉ lấy phím Windows, không ẩn gì cả:
+3. Try it beside the Windows taskbar. This takes only the Windows key and hides nothing:
 
    ```powershell
    .\target\release\smooth.exe --try
    ```
 
-| Lệnh | Tác dụng |
+| Command | What it does |
 |---|---|
-| `smooth.exe` | Chạy thật, thay thanh tác vụ của Windows |
-| `smooth.exe --try` | Chạy thử bên cạnh thanh tác vụ |
-| `smooth.exe --quit` | Thoát |
-| `smooth.exe --restore` | Đưa thanh tác vụ của Windows trở lại |
-| `smooth.exe --install` | Chép vào máy và tạo lối tắt |
-| `smooth.exe --uninstall` | Gỡ bản đã cài |
+| `smooth.exe` | Runs for real, in place of the Windows taskbar |
+| `smooth.exe --try` | Runs beside the taskbar |
+| `smooth.exe --quit` | Quits |
+| `smooth.exe --restore` | Brings the Windows taskbar back |
+| `smooth.exe --install` | Copies it to your programs, with a shortcut |
+| `smooth.exe --uninstall` | Removes that copy |
 
-Khi Smooth thoát hoặc bị lỗi, một tiến trình nhỏ chạy kèm sẽ trả lại thanh tác vụ của Windows. Nếu vẫn không thấy, hãy chạy
+When Smooth quits or crashes, a tiny second process puts the Windows taskbar back. If it is still missing, run
 `smooth.exe --restore`.
 
-Cài đặt và dữ liệu nằm trong `%LOCALAPPDATA%\Smooth`. File `config.toml` ở đó sửa tay được.
+Settings and data live in `%LOCALAPPDATA%\Smooth`. You can edit `config.toml` there by hand.
 
-## Phím tắt
+## Shortcuts
 
-| Phím | Tác dụng |
+| Keys | What they do |
 |---|---|
-| <kbd>Win</kbd>, <kbd>Win</kbd>+<kbd>S</kbd>, <kbd>Win</kbd>+<kbd>Q</kbd> | Start và tìm kiếm |
-| <kbd>Win</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | Mở ứng dụng thứ mấy trên thanh; thêm <kbd>Shift</kbd> để mở cửa sổ mới |
-| <kbd>Win</kbd>+<kbd>A</kbd> | Cài đặt nhanh |
-| <kbd>Win</kbd>+<kbd>B</kbd> | Các ứng dụng chạy nền |
-| <kbd>Win</kbd>+<kbd>V</kbd> | Những gì đã sao chép |
-| <kbd>Alt</kbd>+<kbd>Tab</kbd> | Chuyển cửa sổ; gõ chữ để lọc |
+| <kbd>Win</kbd>, <kbd>Win</kbd>+<kbd>S</kbd>, <kbd>Win</kbd>+<kbd>Q</kbd> | Start and search |
+| <kbd>Win</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | That app on the bar; with <kbd>Shift</kbd> a new window |
+| <kbd>Win</kbd>+<kbd>A</kbd> | Quick settings |
+| <kbd>Win</kbd>+<kbd>B</kbd> | Apps in the background |
+| <kbd>Win</kbd>+<kbd>V</kbd> | What you copied |
+| <kbd>Alt</kbd>+<kbd>Tab</kbd> | Switch windows; type to filter |
 
-Có thể trả từng nhóm phím này về cho Windows, hoặc gán phím của riêng bạn, trong **Cài đặt → Phím tắt**. Khi gán, giữ Ctrl, Alt,
-Shift hoặc Windows cùng một phím khác. Những tổ hợp ứng dụng nào cũng cần, như <kbd>Ctrl</kbd>+<kbd>C</kbd>, sẽ bị từ chối.
+Under **Settings → Shortcuts** you can hand these back to Windows, or add your own: hold Ctrl, Alt, Shift or Windows together with
+another key. Combinations that nearly every app needs, such as <kbd>Ctrl</kbd>+<kbd>C</kbd>, are refused.
 
-## Kết nối lịch và giới hạn AI
+## Calendars and AI limits
 
-**Lịch** (Cài đặt → Lịch): dán địa chỉ iCal của lịch (với Google Calendar là *địa chỉ bí mật ở định dạng iCal*), hoặc nhập
-mã kết nối của Notion.
+**Calendars** (Settings → Calendars): paste the iCal address of a calendar (in Google Calendar, the *secret address in iCal format*),
+or enter a Notion integration token.
 
-**Giới hạn AI** (Cài đặt → Giới hạn AI): Smooth hỏi chương trình `claude` và `agy` trên máy, và đọc số liệu mà Codex và T3 Code để
-lại. Bạn cũng có thể đưa vào một file JSON hoặc địa chỉ `https://` của riêng mình:
+**AI limits** (Settings → AI limits): Smooth asks the `claude` and `agy` programs on your computer, and reads the numbers Codex and
+T3 Code leave there. You can also add a JSON file or an `https://` address of your own:
 
 ```json
 {
-  "name": "Ngân sách",
-  "windows": [{ "label": "Token", "used": 40, "of": 200, "resets_at": "2027-02-01", "minutes": 43200 }]
+  "name": "Budget",
+  "windows": [{ "label": "Tokens", "used": 40, "of": 200, "resets_at": "2027-02-01", "minutes": 43200 }]
 }
 ```
 
-`used` là phần trăm nếu không có `of`. `resets_at` là ngày hoặc giây Unix, `minutes` là độ dài của giới hạn; hai mục này bỏ trống được.
+`used` is a percentage unless there is an `of`. `resets_at` is a date or Unix seconds, and `minutes` is how long the limit runs; both
+may be left out.
 
-## Riêng tư
+## Privacy
 
-Smooth không có tài khoản và không gửi thống kê sử dụng. Những phần dùng mạng:
+Smooth has no account and sends no usage statistics. These parts use the network:
 
-| Phần | Gửi gì, tới đâu |
+| Part | What is sent, and where |
 |---|---|
-| Thời tiết | Tên nơi bạn tìm và tọa độ của nó, tới Open-Meteo |
-| Hoạt động GitHub | Tên người dùng bạn nhập, tới GitHub |
-| Lịch | Yêu cầu tới địa chỉ iCal bạn thêm |
-| Notion | Mã kết nối của bạn, tới Notion; trên máy, mã này được mã hóa |
-| Giới hạn AI | `claude` và `agy` tự hỏi Anthropic và Google bằng đăng nhập của chúng. Smooth không đọc mã đăng nhập đó. **Phần này bật sẵn** nếu máy có hai chương trình trên; tắt trong Cài đặt → Giới hạn AI |
-| Nguồn giới hạn riêng | Yêu cầu tới địa chỉ `https://` bạn thêm |
+| Weather | The place you search for and its coordinates, to Open-Meteo |
+| GitHub activity | The user name you enter, to GitHub |
+| Calendars | A request to each iCal address you add |
+| Notion | Your token, to Notion; on your computer it is kept encrypted |
+| AI limits | `claude` and `agy` ask Anthropic and Google themselves, with their own sign-in, which Smooth never reads. **This is on by default** if you have those programs; turn it off under Settings → AI limits |
+| Limits of your own | A request to each `https://` address you add |
 
-Để biết khi nào bạn chạm giới hạn, Smooth còn đọc phần cuối nhật ký phiên của Claude Code và Codex ngay trên máy, không gửi đi đâu.
-Danh sách đã sao chép, việc cần làm và lịch sử dùng máy chỉ nằm trên máy bạn.
+To notice when you reach a limit, Smooth also reads the end of the session logs of Claude Code and Codex. That stays on your computer,
+as do the clipboard list, your to-dos and your screen time.
 
-## Hạn chế đã biết
+## Known limits
 
-- Mới chạy trên một bản Windows, số 26300.
-- Chưa thử: màn hình cảm ứng, bộ gõ kiểu IME, máy ARM64, và game toàn màn hình độc quyền (kể cả phím tắt trong game).
-- Khi một chương trình chạy bằng quyền quản trị đang ở phía trước, phím Windows và Alt+Tab do Windows xử lý như thường.
-- Ánh sáng đêm và truyền màn hình dùng những phần Windows không công bố đầy đủ, nên có thể hỏng sau một bản cập nhật Windows.
-- Cách hỏi giới hạn của Claude Code không có trong tài liệu chính thức của nó, nên cũng có thể ngừng hoạt động.
-- Màn hình ảo và Win+Tab vẫn là của Windows.
+- So far it has run on one build of Windows, 26300.
+- Not tried: touch screens, input method editors (IME), ARM64, and games in exclusive full screen, including shortcuts in games.
+- While a program that runs as administrator is in front, Windows handles the Windows key and Alt+Tab as usual.
+- Night light and casting rely on parts of Windows that are not fully documented, so a Windows update may break them.
+- The way Claude Code is asked for its limits is not in its official documentation, so it may stop working too.
+- Virtual desktops and Win+Tab stay with Windows.
 
-## Mã nguồn
+## The code
 
-| Thư mục | Nội dung |
+| Folder | What is in it |
 |---|---|
-| [`crates/motion`](crates/motion) | Chuyển động kiểu lò xo |
-| [`crates/shapes`](crates/shapes) | Màu sắc, hình chữ nhật |
-| [`crates/compose`](crates/compose) | Kính, bóng đổ, chữ, vẽ bằng bộ dựng hình của Windows |
-| [`crates/core`](crates/core) | Phần logic không gọi tới Windows, có kiểm thử |
-| [`crates/platform`](crates/platform) | Âm thanh, cửa sổ, mạng, thông báo, thanh tác vụ |
-| [`crates/shell`](crates/shell) | Chương trình chính và giao diện |
+| [`crates/motion`](crates/motion) | Springs for the movement |
+| [`crates/shapes`](crates/shapes) | Colours and rectangles |
+| [`crates/compose`](crates/compose) | Glass, shadows and text on the Windows compositor |
+| [`crates/core`](crates/core) | Logic that never calls Windows, with unit tests |
+| [`crates/platform`](crates/platform) | Sound, windows, network, notifications, taskbar |
+| [`crates/shell`](crates/shell) | The program and its interface |
 
-Bản dịch tiếng Việt nằm ở [`crates/core/src/vi.txt`](crates/core/src/vi.txt). [docs/DESIGN.md](docs/DESIGN.md) và
-[CONTRIBUTING.md](CONTRIBUTING.md) là tài liệu tiếng Anh của bản gốc, có bổ sung cho bản này.
+[docs/DESIGN.md](docs/DESIGN.md) explains how it works, and [CONTRIBUTING.md](CONTRIBUTING.md) how to change it. Both come from the
+original, with additions for this copy.
 
-## Nguồn và ghi công
+## Sources and credits
 
-**Smooth** do **[fursonek](https://github.com/fursonek)** tạo ra và phát triển cùng những người đóng góp. Ý tưởng, thiết kế và phần lớn
-mã nguồn ở đây là của họ. Nếu bạn thích Smooth, hãy gắn sao và ủng hộ [kho gốc](https://github.com/fursonek/smooth).
+**Smooth** was created by **[fursonek](https://github.com/fursonek)** and is developed with its contributors. The idea, the design and
+most of the code here are theirs. If you like Smooth, please star and support [the original project](https://github.com/fursonek/smooth).
 
 | | |
 |---|---|
-| Dự án gốc | <https://github.com/fursonek/smooth> |
-| Dựa trên | Phiên bản 0.5.0, commit [`54532c4`](https://github.com/fursonek/smooth/commit/54532c464760170e32c128003fa35e560bff170e) (25/12/2026) |
-| Giấy phép gốc | GNU GPL phiên bản 3 |
-| Người sửa đổi | [dzxje](https://github.com/dzxje), từ ngày 26/12/2026 |
-| Những gì đã sửa | [Có gì khác bản gốc](#có-gì-khác-bản-gốc); chi tiết từng dòng nằm trong lịch sử git |
+| Original project | <https://github.com/fursonek/smooth> |
+| Based on | Version 0.5.0, commit [`54532c4`](https://github.com/fursonek/smooth/commit/54532c464760170e32c128003fa35e560bff170e) (25 December 2026) |
+| Original licence | GNU GPL, version 3 |
+| Modified by | [dzxje](https://github.com/dzxje), since 26 December 2026 |
+| What was changed | [What is different here](#what-is-different-here); every line is in the git history |
 
-Lịch sử git của bản gốc được giữ nguyên, nên tên tác giả của từng thay đổi vẫn còn đó. Những người đã góp mã cho bản gốc tính đến
-commit trên, theo tên trong git:
+The git history of the original is kept, so each change still carries the name of its author. These people had contributed code to the
+original up to that commit, by their names in git:
 
 > fursonek, Aaditya Singh, Abirbhav Rajkhowa, Arda Karataş, Daksh Rawat, desmonub, dlndaii, electr0, Jnyananjan Sarkar, juminai,
 > MihCWats, nevzery, Omar A., Sakazux, Samuel M, SIVASAI, Swetank Pritam, tilltus, ulquiorra., uqruu8, Vinayak Raj, VitorAf0nso,
 > W4L0KI, yanexx01, Yash Rawalkar, Yogesh, \_0xCAFEBABE\_, 紗Y
 
-Danh sách mới nhất: [Contributors](https://github.com/fursonek/smooth/graphs/contributors).
+The current list: [Contributors](https://github.com/fursonek/smooth/graphs/contributors).
 
-**Thư viện:** [windows-rs](https://github.com/microsoft/windows-rs), [serde](https://github.com/serde-rs/serde),
-[serde_json](https://github.com/serde-rs/json), [toml](https://github.com/toml-rs/toml) và
-[winresource](https://github.com/BenjaminRi/winresource), đều có giấy phép MIT, phần lớn kèm lựa chọn Apache 2.0.
+**Libraries:** [windows-rs](https://github.com/microsoft/windows-rs), [serde](https://github.com/serde-rs/serde),
+[serde_json](https://github.com/serde-rs/json), [toml](https://github.com/toml-rs/toml) and
+[winresource](https://github.com/BenjaminRi/winresource), all available under MIT, most of them also under Apache 2.0.
 
-**Dữ liệu:** thời tiết từ [Open-Meteo](https://open-meteo.com), giấy phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+**Data:** weather by [Open-Meteo](https://open-meteo.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-**Công cụ:** phần sửa đổi được viết cùng Claude Code (Anthropic) và Antigravity (Google).
+**Tools:** the changes in this copy were written with Claude Code (Anthropic) and Antigravity (Google).
 
-## Giấy phép
+## Licence
 
-Chương trình này là phần mềm tự do theo [GNU GPL phiên bản 3](LICENSE), giống bản gốc, và không có bảo hành. Bạn được dùng, sửa và chia
-sẻ lại. Nếu chia sẻ, bạn cần kèm mã nguồn, giữ ghi công, ghi rõ mình đã sửa gì và giữ nguyên giấy phép này.
+This program is free software under the [GNU GPL, version 3](LICENSE), like the original, and comes without any warranty. You may use,
+change and share it. If you share it, include the source, keep the credits, say what you changed, and keep this licence.
 
-Riêng `motion`, `shapes` và `compose` được tác giả gốc cho dùng theo giấy phép MIT hoặc Apache 2.0, tùy bạn chọn; bản quyền nằm trong từng
-thư mục.
+The original author also offers `motion`, `shapes` and `compose` under MIT or Apache 2.0, whichever you prefer; the texts are in their
+folders.
 
-Smooth không liên quan tới Microsoft và không được Microsoft bảo trợ. Windows là nhãn hiệu của Microsoft.
+Smooth is not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.
