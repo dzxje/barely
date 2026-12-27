@@ -5,12 +5,13 @@ use crate::ui::*;
 use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
+use smooth_core::claude::Told;
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Agents, Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{tr, Tongue};
 use smooth_core::ics::Event;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
@@ -27,7 +28,8 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [pl] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`; with an accent the
+/// `what out.png [light] [pl|vi] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]
+/// [height=40] [gap=10] [round=0.5] [rings] [card]`; with an accent the
 /// picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -35,14 +37,26 @@ pub fn run(args: &[String]) -> Result<()> {
         let _queue = CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })?;
         let has = |f: &str| args.iter().any(|a| a == f);
         let val = |f: &str| args.iter().find_map(|a| a.strip_prefix(f)?.strip_prefix('='));
-        smooth_core::i18n::set_polish(has("pl"));
+        smooth_core::i18n::speak(match () {
+            _ if has("pl") => Tongue::Polish,
+            _ if has("vi") => Tongue::Vietnamese,
+            _ => Tongue::English,
+        });
         let gfx = Gfx::new()?;
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        let number = |f: &str| val(f).and_then(|s| s.parse::<f32>().ok());
+        let bar = &mut st.cfg.bar;
+        for (to, v) in [(&mut bar.height, number("height")), (&mut bar.gap, number("gap")), (&mut bar.round, number("round"))] {
+            *to = v.unwrap_or(*to);
+        }
+        bar.numbers = !has("rings");
+        st.cfg.search.compact = !has("card");
+        st.cfg.repair();
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
-            let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && *a != "pl" && !a.contains('=')).collect();
+            let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| !["light", "pl", "vi"].contains(&a.as_str()) && !a.contains('=')).collect();
             // Sharp enough to be seen from up close.
             crate::icons::SIZE.store(256, std::sync::atomic::Ordering::Relaxed);
             let picture = |f: &str| val(f).and_then(|p| os::image::load(p, 512).ok()).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -133,6 +147,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Clips,
             }
         }
+        "linked" => {
+            let l = |key: &str, name: &str, count, trouble| Linked { key: key.into(), name: name.into(), count, trouble, at: st.now };
+            st.linked =
+                vec![l("https://a", "Ada", 42, None), l("https://b", "", 0, Some(Trouble::Gone)), l("notion", "Notion", 2, None), l("notion:1", "Tasks", 12, None), l("notion:2", "Reading", 0, None)];
+            st.cfg.feeds.calendars = vec!["https://a".into(), "https://b.example/x.ics".into()];
+            (st.notion, st.cfg.feeds.notion_hidden) = (true, vec!["2".into()]);
+            What::Settings(Page::Calendars)
+        }
         "about" => {
             st.update = new_version(true);
             What::Settings(Page::About)
@@ -186,6 +208,37 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "wifi" => What::Quick(Quick::Wifi),
         "bluetooth" => What::Quick(Quick::Bluetooth),
+        "pairing" | "pairing-none" => {
+            use os::pair::{Ask, Found, Kind, Pairing};
+            let found = |id: &str, name: &str, kind| Found { id: id.into(), name: name.into(), kind };
+            st.pair = match name {
+                "pairing-none" => Pairing::default(),
+                _ => Pairing {
+                    found: vec![found("a", "Headphones", Kind::Sound), found("b", "Keyboard", Kind::Input)],
+                    joining: Some("a".into()),
+                    ask: Some(Ask::Same("482913".into())),
+                    ..Default::default()
+                },
+            };
+            What::Quick(Quick::Pair)
+        }
+        "night" => What::Quick(Quick::Night),
+        "cast" | "casting" | "cast-none" => {
+            use os::cast::{Cast, Sink, Spread::*};
+            let sink = |id: &str, n: &str| Sink { id: id.into(), name: n.into() };
+            st.cast = match name {
+                "cast-none" => Cast::default(),
+                "cast" => Cast { sinks: vec![sink("a", "Living room"), sink("b", "Office projector")], joining: Some("a".into()), failed: Some("b".into()), ..Default::default() },
+                _ => Cast {
+                    sinks: vec![sink("a", "Living room"), sink("b", "Office projector")],
+                    on: Some("Living room".into()),
+                    spread: Some(Same),
+                    can: vec![Here, Same, Wider, There],
+                    ..Default::default()
+                },
+            };
+            What::Quick(Quick::Cast)
+        }
         "mixer" | "mixer-empty" => {
             st.mixer = true;
             if name == "mixer-empty" {
@@ -195,7 +248,62 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
+        "awake" | "awake-battery" => {
+            st.awake = (name == "awake").then_some(Awake { how: Stay::Minutes(60), until: Some((Instant::now(), st.now + 3600)) });
+            if let Some(b) = st.battery.as_mut().filter(|_| name != "awake") {
+                b.plugged = false;
+            }
+            What::Quick(Quick::Awake)
+        }
+        "bar-tucked" => {
+            st.tucked = Some(Page::Look);
+            return Some(vec![]);
+        }
+        "quick-mic" | "bar-mic" => {
+            st.sound.mic = Some(false);
+            st.sound.listeners = vec![r"C:\Apps\Discord.exe".into()];
+            if name == "bar-mic" {
+                return Some(vec![]);
+            }
+            What::Quick(Quick::Main)
+        }
+        "quick-lit" | "bar-lit" => {
+            st.sound.mic = Some(true);
+            st.sound.listeners = vec![r"C:\Apps\Discord.exe".into()];
+            st.awake = Some(Awake { how: Stay::On, until: None });
+            if name == "bar-lit" {
+                return Some(vec![]);
+            }
+            What::Quick(Quick::Main)
+        }
+        "access" => What::Quick(Quick::Access),
         "weather" => What::Weather,
+        "system" => What::System,
+        "antigravity" => {
+            let w = |used, after: i64, length| Window { label: String::new(), used, resets_at: os::util::now() + after, length };
+            let p = |id: &str, name: &str, windows| Plan { id: id.into(), name: name.into(), maker: "Antigravity".into(), windows, seen: os::util::now(), spare: 0 };
+            st.accounts = vec![
+                p("antigravity/gemini", "Gemini", vec![w(19.0, 12_000, 18_000), w(8.0, 500_000, 604_800)]),
+                p("antigravity/3p", "Claude, GPT", vec![w(0.0, 18_000, 18_000), w(0.0, 604_800, 604_800)]),
+            ];
+            st.claude_ready = true;
+            What::Widget(Island::Ai)
+        }
+        "record" => {
+            use smooth_core::shortcuts::Deed;
+            for (d, c) in [(Deed::Mic, "Ctrl+Alt+M"), (Deed::PlayPause, "Win+Shift+Space"), (Deed::Next, "Pause")] {
+                st.cfg.shortcuts.set(d, c.parse().ok());
+            }
+            st.recording = Some(Recording {
+                deed: Deed::Mute,
+                says: tr("Programs need these keys themselves. Add Ctrl, Alt or Shift"),
+                bad: "Ctrl+C".parse().ok(),
+                held: [false; 4],
+                until: std::time::Instant::now(),
+            });
+            st.refused = vec![Deed::Next];
+            What::Settings(Page::Keys)
+        }
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
@@ -216,6 +324,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
+                    "claude" => st.claude = vec![Told { session: "a".into(), project: "smooth".into(), phase: Phase::Approval, window: 0, unsure: false }],
                     "volume" => st.volume_until = Some(soon),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
@@ -349,7 +458,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 sprites.push(serde_json::json!({ "key": s.key, "at": four(s.r), "file": name }));
             }
             let view = serde_json::json!({
-                "file": file(""), "at": four(r), "radius": views::radius(&what, r.h), "sprites": sprites,
+                "file": file(""), "at": four(r), "radius": views::radius(&st, &what, r.h), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
@@ -462,13 +571,13 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    glass(p, st, r, views::radius(st, &what, r.h));
                     view(p, st, ctx, &what, r);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(x, r.h));
+                glass(p, st, r, views::radius(st, x, r.h));
                 view(p, st, ctx, x, r);
             }
         }
@@ -484,7 +593,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
-    let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, polish: false, accent: None });
+    let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();
@@ -576,6 +685,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let dev = |id: &str, name: &str, h| os::audio::Device { id: id.into(), name: name.into(), headphones: h };
     let ses = |exe: &str, volume, muted| os::audio::Session { exe: exe.into(), volume, muted, playing: true };
     st.sound = os::audio::Sound {
+        mic: Some(false),
+        listeners: vec![],
         volume: 0.62,
         muted: false,
         device: "a".into(),
@@ -583,7 +694,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
-    let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery };
+    let bt = |n: &str, connected, battery, audio| os::net::Bluetooth { name: n.into(), connected, battery, audio };
     st.net = os::net::Net {
         online: true,
         name: "Lighthouse".into(),
@@ -594,7 +705,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         networks: vec![wifi("Lighthouse", 90, true, true, true), wifi("Harbour Guest", 70, false, false, false), wifi("Library", 40, true, false, false)],
         blocked: false,
         failed: Some("Harbour Guest".into()),
-        devices: vec![bt("Headphones", true, Some(80)), bt("Keyboard", false, None)],
+        devices: vec![bt("Headphones", true, Some(80), true), bt("Speaker", false, None, true), bt("Keyboard", false, None, false)],
+        joining: None,
+        refused: None,
     };
     st.wifi_ask = Some("Library".into());
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
@@ -606,6 +719,12 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.stats = os::stats::Stats { cpu: 0.41, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)], down: 1.4e6, up: 9.2e4 };
     st.cpu = (0..60).map(|i| 0.25 + 0.2 * (i as f32 * 0.35).sin().abs() + if i % 13 == 0 { 0.25 } else { 0.0 }).collect();
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();
+    {
+        use os::access::Aid::*;
+        st.aids = [Magnifier, Narrator, Keyboard, Captions, Filter, Contrast, Sticky, Mono, Animations].map(|a| (a, matches!(a, Magnifier | Animations))).to_vec();
+        st.habits = Habits { plugged: false, screen: Some(180), sleep: Some(0), lid: Some(1) };
+    }
+    st.night = Some(os::night::Night { on: true, warmth: 3400 });
     st.top = [("explorer", 0.12, 900), ("notepad", 0.06, 420), ("regedit", 0.02, 300), ("write", 0.01, 210), ("hh", 0.01, 120), ("splwow64", 0.0, 80)]
         .iter()
         .map(|p| os::stats::Process { exe: format!(r"C:\Windows\{}.exe", p.0), cpu: p.1, memory: p.2 << 20 })
@@ -636,7 +755,15 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     }
     st.stash.items[1].pinned = true;
     st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
-    let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false };
+    let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event {
+        link: String::new(),
+        from: String::new(),
+        title: t.into(),
+        place: place.into(),
+        start: day.add(d).at(m),
+        end: day.add(d).at(m + len),
+        all_day: false,
+    };
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
     st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
     st.weather = Some(Weather {
@@ -655,7 +782,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         plan("claude", "Claude", "Claude", vec![win("", 58.0, 7200, 18000), win("", 34.0, 4 * 86400, 7 * 86400)], 0),
         plan("codex", "Codex", "Codex", vec![win("", 81.0, 9000, 18000), win("", 61.0, 2 * 86400, 7 * 86400)], 4000),
     ];
-    st.found = crate::jobs::Found { t3: Some(2), own: vec![] };
+    st.found = crate::jobs::Found { t3: Some(2), claude: Some(Some(true)), antigravity: Some(2), own: vec![] };
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {

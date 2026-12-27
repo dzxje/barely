@@ -35,6 +35,8 @@ pub static WIN: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
+/// The notification-area icons are ours, so Win+B is too.
+pub static TRAY: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -79,6 +81,7 @@ struct On {
     alt_tab: bool,
     volume: bool,
     clips: bool,
+    tray: bool,
     switching: bool,
 }
 
@@ -195,7 +198,7 @@ impl Machine {
                     _ if !on.win => None,
                     0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
                     0x41 if !self.shift => Some(Key::Quick),
-                    0x42 if !self.shift => Some(Key::Tray),
+                    0x42 if !self.shift && on.tray => Some(Key::Tray),
                     // Win+Shift+S is a screenshot and stays with Windows.
                     0x53 | 0x51 if !self.shift => Some(Key::Search),
                     _ => None,
@@ -218,6 +221,7 @@ thread_local! {
 }
 
 const OURS: usize = 0x534d_4f4f;
+const RENEW: u32 = WM_APP + 1;
 
 fn mask_key() {
     const NOTHING: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
@@ -246,7 +250,14 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-                let on = On { win: WIN.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), clips: CLIPS.load(Relaxed), switching: SWITCHING.load(Relaxed) };
+                let on = On {
+                    win: WIN.load(Relaxed),
+                    alt_tab: ALT_TAB.load(Relaxed),
+                    volume: VOLUME.load(Relaxed),
+                    clips: CLIPS.load(Relaxed),
+                    tray: TRAY.load(Relaxed),
+                    switching: SWITCHING.load(Relaxed),
+                };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
@@ -292,17 +303,38 @@ pub fn start(post: Post<Key>) {
     crate::util::thread("keys", move || unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         STATE.set((Machine::default(), Some(post)));
-        let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0);
+        let mut h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0);
         THREAD.store(GetCurrentThreadId(), Relaxed);
         let _ = tx.send(());
         let mut m = MSG::default();
-        while GetMessageW(&mut m, None, 0, 0).as_bool() {}
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            // Not between the two halves of a shortcut.
+            let held = [VK_LWIN, VK_RWIN, VK_MENU, VK_CONTROL].iter().any(|k| GetAsyncKeyState(k.0 as i32) < 0);
+            if m.message == RENEW && !held && !SWITCHING.load(Relaxed) {
+                if let Ok(new) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) {
+                    if let Ok(old) = h {
+                        let _ = UnhookWindowsHookEx(old);
+                    }
+                    h = Ok(new);
+                    STATE.with_borrow_mut(|(m, _)| *m = Machine::default());
+                }
+            }
+        }
         if let Ok(h) = h {
             let _ = UnhookWindowsHookEx(h);
         }
         THREAD.store(0, Relaxed);
     });
     let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
+}
+/// Put the hook in again. Windows takes it out without a word when it once answered too late, as after sleep.
+pub fn renew() {
+    let t = THREAD.load(Relaxed);
+    if t != 0 && !SWITCHING.load(Relaxed) {
+        unsafe {
+            let _ = PostThreadMessageW(t, RENEW, WPARAM(0), LPARAM(0));
+        }
+    }
 }
 /// Remove the hook entirely, for example while a game runs.
 pub fn stop() {
@@ -324,7 +356,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false };
+    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, tray: true, switching: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on)).collect()
     }
@@ -351,6 +383,12 @@ mod tests {
         assert_eq!(v[1], Verdict { swallow: true, mask: false, key: Some(Key::App(2, false)) });
         assert_eq!(v[2], Verdict { swallow: true, ..Default::default() }, "holding the key does not repeat");
         assert_eq!(v[4], Verdict { swallow: false, mask: true, key: None }, "start must not open afterwards");
+    }
+    #[test]
+    fn the_tray_of_windows_keeps_its_key() {
+        let keys = [(LWIN, true), (0x42, true), (0x42, false), (LWIN, false)];
+        assert_eq!(run(&mut Machine::default(), &ALL, &keys)[1].key, Some(Key::Tray));
+        assert!(run(&mut Machine::default(), &On { tray: false, ..ALL }, &keys).iter().all(|v| *v == Verdict::default()));
     }
     #[test]
     fn what_was_copied() {
@@ -408,7 +446,7 @@ mod tests {
     }
     #[test]
     fn everything_off_changes_nothing() {
-        let off = On { win: false, alt_tab: false, volume: false, clips: false, switching: false };
+        let off = On { win: false, alt_tab: false, volume: false, clips: false, tray: false, switching: false };
         let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
     }

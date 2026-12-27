@@ -1,6 +1,7 @@
 //! Live pictures of other windows, drawn by the window manager on top of everything else in ours.
 use smooth_shapes::{rect, Rect};
 use std::ffi::c_void;
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::DirectComposition::*;
@@ -25,10 +26,88 @@ struct Tree {
     _target: IDCompositionTarget,
 }
 
+/// The way the glass around the pictures moves, `cubic-bezier(0.16, 1, 0.3, 1)`: how far it is after a part `t` of the time.
+fn eased(t: f32) -> f32 {
+    let at = |p1: f32, p2: f32, s: f32| 3.0 * (1.0 - s).powi(2) * s * p1 + 3.0 * (1.0 - s) * s * s * p2 + s.powi(3);
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.0;
+        if at(0.16, 0.3, mid) < t {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    at(1.0, 1.0, (lo + hi) / 2.0)
+}
+/// The same way in cubic pieces, which is all this compositor understands: when each one begins, and its factors.
+fn pieces(from: f32, to: f32, time: f32) -> Vec<(f32, [f32; 4])> {
+    // Shorter ones at the start, where it bends the most.
+    const N: usize = 10;
+    let knot = |i: usize| (i as f32 / N as f32).powi(2);
+    let slope = |t: f32| {
+        let (a, b) = ((t - 0.002).max(0.0), (t + 0.002).min(1.0));
+        (eased(b) - eased(a)) / (b - a)
+    };
+    let piece = |i: usize| {
+        let (t0, t1) = (knot(i), knot(i + 1));
+        let (y0, y1, d) = (eased(t0), eased(t1), t1 - t0);
+        let (m0, m1) = (slope(t0) * d, slope(t1) * d);
+        let (way, u) = (to - from, d * time);
+        (t0 * time, [from + way * y0, way * m0 / u, way * (3.0 * (y1 - y0) - 2.0 * m0 - m1) / (u * u), way * (2.0 * (y0 - y1) + m0 + m1) / (u * u * u)])
+    };
+    (0..N).map(piece).collect()
+}
+
+impl Tree {
+    fn glide(&self, from: f32, to: f32, time: Duration) -> Result<IDCompositionAnimation> {
+        unsafe {
+            let a = self.dev.CreateAnimation()?;
+            for (t, [k0, k1, k2, k3]) in pieces(from, to, time.as_secs_f32()) {
+                a.AddCubic(t as f64, k0, k1, k2, k3)?;
+            }
+            a.End(time.as_secs_f64(), to)?;
+            Ok(a)
+        }
+    }
+    fn fade(&self, v: &IDCompositionVisual2, from: f32, to: f32, time: Duration) -> Result<()> {
+        unsafe {
+            let e = self.dev.CreateEffectGroup()?;
+            e.SetOpacity(&self.glide(from, to, time)?)?;
+            v.SetEffect(&e)
+        }
+    }
+    /// All pictures at once, around a point.
+    fn zoom(&self, centre: (f32, f32), from: f32, to: f32, time: Duration) -> Result<()> {
+        unsafe {
+            let s = self.dev.CreateScaleTransform()?;
+            s.SetCenterX2(centre.0)?;
+            s.SetCenterY2(centre.1)?;
+            let a = self.glide(from, to, time)?;
+            s.SetScaleX(&a)?;
+            s.SetScaleY(&a)?;
+            self.host.SetTransform(&s)
+        }
+    }
+    fn still(&self) {
+        unsafe {
+            let _ = self.host.SetEffect(None);
+            let _ = self.host.SetTransform(None);
+        }
+    }
+    fn commit(&self) {
+        unsafe {
+            let _ = self.dev.Commit();
+        }
+    }
+}
+
 pub struct Thumbs {
     win: HWND,
     tree: Option<Tree>,
     shown: Vec<Pic>,
+    /// They are on their way out, until then.
+    gone: Option<Instant>,
 }
 
 struct Pic {
@@ -44,7 +123,10 @@ struct Pic {
 
 impl Thumbs {
     pub fn new(win: isize) -> Thumbs {
-        Thumbs { win: HWND(win as _), tree: None, shown: vec![] }
+        let mut t = Thumbs { win: HWND(win as _), tree: None, shown: vec![], gone: None };
+        // Takes a moment, which the first Alt+Tab should not have to wait for.
+        t.tree();
+        t
     }
     fn tree(&mut self) -> Option<&Tree> {
         if self.tree.is_none() {
@@ -61,9 +143,50 @@ impl Thumbs {
         }
         self.tree.as_ref()
     }
+    /// What is shown next comes in together with its glass: call this first. See `Glass::pop_in`.
+    pub fn enter(&mut self, centre: (f32, f32), time: Duration) {
+        self.clear();
+        if let Some(t) = self.tree().filter(|_| !time.is_zero()) {
+            if t.fade(&t.host, 0.0, 1.0, time).and_then(|_| t.zoom(centre, 0.93, 1.0, time)).is_err() {
+                t.still();
+            }
+        }
+    }
+    /// Go together with the glass, see `Glass::pop_out`.
+    pub fn leave(&mut self, centre: (f32, f32), time: Duration) {
+        if self.shown.is_empty() || self.gone.is_some() {
+            return;
+        }
+        let round = !time.is_zero() && self.shown.iter().all(|p| p.page.is_some());
+        match &self.tree {
+            Some(t) if round && t.fade(&t.host, 1.0, 0.0, time).and_then(|_| t.zoom(centre, 1.0, 0.96, time)).is_ok() => {
+                t.commit();
+                self.gone = Some(Instant::now() + time);
+            }
+            _ => self.clear(),
+        }
+    }
+    /// Whether these are the ones on show, and in their places.
+    pub fn are(&self, list: &[(isize, Rect)]) -> bool {
+        self.gone.is_none() && self.shown.len() == list.len() && self.shown.iter().zip(list).all(|(a, b)| a.source == b.0 && a.at == b.1)
+    }
+    pub fn leaving(&self) -> bool {
+        self.gone.is_some()
+    }
+    /// Finish a `leave`. Returns when to call again.
+    pub fn tick(&mut self, now: Instant) -> Option<Instant> {
+        if self.gone.is_some_and(|t| now >= t) {
+            self.clear();
+        }
+        self.gone
+    }
     /// Show exactly these windows at these places, in pixels of our window. Each is fitted inside its place.
-    pub fn show(&mut self, list: &[(isize, Rect)], radius: f32) {
-        if self.shown.len() == list.len() && self.shown.iter().zip(list).all(|(a, b)| a.source == b.0 && a.at == b.1) {
+    /// New ones take `fade` to appear.
+    pub fn show(&mut self, list: &[(isize, Rect)], radius: f32, fade: Duration) {
+        if self.gone.is_some() {
+            self.clear();
+        }
+        if self.are(list) {
             return;
         }
         let mut old = std::mem::take(&mut self.shown);
@@ -73,7 +196,13 @@ impl Thumbs {
             let same = |p: &Pic| p.source == *source && (p.at.w - at.w).abs() < 1.5 && (p.at.h - at.h).abs() < 1.5;
             let pic = match old.iter().position(same) {
                 Some(i) => Some(old.remove(i).moved(*at)),
-                None => self.add(*source, *at, radius),
+                None => {
+                    let pic = self.add(*source, *at, radius);
+                    if let (Some(t), Some(v)) = (&self.tree, pic.as_ref().and_then(|p| p.page.as_ref()).filter(|_| !fade.is_zero())) {
+                        let _ = t.fade(v, 0.0, 1.0, fade);
+                    }
+                    pic
+                }
             };
             self.shown.extend(pic);
         }
@@ -81,12 +210,11 @@ impl Thumbs {
             self.drop_pic(p);
         }
         if let Some(t) = &self.tree {
-            unsafe {
-                let _ = t.dev.Commit();
-            }
+            t.commit();
         }
     }
     pub fn clear(&mut self) {
+        self.gone = None;
         if self.shown.is_empty() {
             return;
         }
@@ -94,9 +222,8 @@ impl Thumbs {
             self.drop_pic(p);
         }
         if let Some(t) = &self.tree {
-            unsafe {
-                let _ = t.dev.Commit();
-            }
+            t.still();
+            t.commit();
         }
     }
     fn drop_pic(&self, p: Pic) {
@@ -200,5 +327,29 @@ fn place(t: &Tree, v: &IUnknown, at: Rect, k: f32, size: (f32, f32), radius: f32
 impl Drop for Thumbs {
     fn drop(&mut self) {
         self.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn moves_like_the_glass() {
+        assert!(eased(0.0).abs() < 1e-3 && (eased(1.0) - 1.0).abs() < 1e-3);
+        let (from, to, time) = (0.93, 1.0, 0.14);
+        let p = pieces(from, to, time);
+        let at = |t: f32| {
+            let (start, k) = p.iter().rfind(|p| p.0 <= t).unwrap();
+            let u = t - start;
+            k[0] + u * (k[1] + u * (k[2] + u * k[3]))
+        };
+        let mut last = from;
+        for i in 0..=100 {
+            let t = i as f32 / 100.0;
+            let (is, wanted) = ((at(t * time) - from) / (to - from), eased(t));
+            assert!((is - wanted).abs() < 0.02, "{t}: {is} instead of {wanted}");
+            assert!(at(t * time) >= last - 1e-4, "never back: {t}");
+            last = at(t * time);
+        }
     }
 }

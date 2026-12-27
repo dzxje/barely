@@ -5,10 +5,12 @@ use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
 const PAD: f32 = 18.0;
-const COLS: usize = 6;
 const TILE: f32 = 92.0;
-pub const ROWS: usize = 7;
+const ROWS: usize = 7;
 const ROW: f32 = 50.0;
+/// The same as a short list.
+const SHORT: usize = 7;
+const LOW: f32 = 42.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
 const CARD: f32 = 198.0;
 const LINE: f32 = 34.0;
@@ -28,18 +30,43 @@ fn listed(st: &State) -> &[smooth_platform::apps::App] {
         &[]
     }
 }
+/// How many results there is room for.
+pub fn rows(st: &State) -> usize {
+    if st.cfg.search.compact {
+        SHORT
+    } else {
+        ROWS
+    }
+}
+/// The first result shown, so that the selected one stays in view.
+pub fn first(st: &State) -> usize {
+    let rows = rows(st);
+    (st.selected + 1).saturating_sub(rows).min(st.results.len().saturating_sub(rows))
+}
+/// Tiles side by side.
+fn cols(st: &State) -> usize {
+    if st.cfg.search.compact {
+        5
+    } else {
+        6
+    }
+}
 fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    if st.cfg.search.compact {
+        // One size, whatever is in it: the field must not move away from under what is being typed.
+        return (540.0f32.min(ctx.w - 24.0), (PAD + 48.0 + 10.0 + SHORT as f32 * LOW + PAD).min(ctx.h - 90.0));
+    }
     if searching(st) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
         return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
     }
-    let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
+    let pins = pinned(st).len().div_ceil(cols(st)).clamp(1, 3) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
     let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
@@ -52,6 +79,10 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let top = a.cut_top(48.0);
     ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
+    if searching(st) && st.cfg.search.compact {
+        a.cut_top(10.0);
+        return hits(ui, a, LOW);
+    }
     a.cut_top(12.0);
     if searching(st) {
         return results(ui, a);
@@ -59,9 +90,9 @@ pub fn draw(ui: &mut Ui) {
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
     let list = 30.0
-        + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE
+        + pinned(st).len().div_ceil(cols(st)).max(1) as f32 * TILE
         + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
-        + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
+        + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(cols(st)) as f32 * TILE };
     ui.out.body = Some((a, list));
 
     let me = foot.cut_left(260.0);
@@ -107,8 +138,8 @@ pub fn body(ui: &mut Ui) {
     if pins.is_empty() {
         ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, c.faint);
     }
-    for row in pins.chunks(COLS) {
-        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+    for row in pins.chunks(cols(st)) {
+        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(cols(st), 0.0)) {
             tile(ui, r, id);
         }
     }
@@ -129,13 +160,55 @@ pub fn body(ui: &mut Ui) {
     if !listed(st).is_empty() {
         ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
     }
-    for row in listed(st).chunks(COLS) {
-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+    for row in listed(st).chunks(cols(st)) {
+        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols(st), 0.0)) {
             tile(ui, r, &app.id);
         }
     }
 }
 
+/// The list itself, with rows of that height.
+fn hits(ui: &mut Ui, mut a: Rect, row: f32) {
+    let (st, c) = (ui.st, ui.c);
+    if st.results.is_empty() {
+        return ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
+    }
+    let low = row < ROW;
+    let first = first(st);
+    let shown = st.results.len().saturating_sub(first).min(rows(st));
+    let more = st.results.len().saturating_sub(first + shown);
+    for (i, h) in st.results.iter().enumerate().skip(first).take(shown) {
+        let r = a.cut_top(row);
+        let q = r.inset(0.0, if low { 1.0 } else { 1.5 });
+        if i == st.selected {
+            ui.out.ring = Some((q, 13.0));
+        }
+        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i));
+        s.role = Role::Radio(i == st.selected);
+        s.alt = match (&h.act, &h.icon) {
+            (Act::Launch(id), _) => Act::Open(What::Menu(Menu::StartApp(id.clone()))),
+            (_, IconRef::File(p)) => Act::Open(What::Menu(Menu::File(p.clone()))),
+            _ => Act::None,
+        };
+        let mut r = q.inset(10.0, 0.0);
+        let icon = if low { 24.0 } else { 28.0 };
+        ui.picture(&h.icon, r.cut_left(icon + 2.0).center(icon, icon));
+        r.cut_left(if low { 10.0 } else { 12.0 });
+        let kind = if more > 0 && i == first + shown - 1 { format!("{} +{more}", h.kind) } else { h.kind.to_string() };
+        let w = ui.p.measure(&kind, 11.5, 400) + 4.0;
+        ui.right(&kind, r.cut_right(w), 11.5, 400, c.faint);
+        r.cut_right(8.0);
+        let (title, sub) = if low { (13.0, 11.0) } else { (13.5, 11.5) };
+        if h.sub.is_empty() {
+            ui.text(&h.title, r, title, 600, c.text);
+        } else {
+            ui.text(&h.title, rect(r.x, r.cy() - 18.5, r.w, 20.0), title, 600, c.text);
+            ui.text(&h.sub, rect(r.x, r.cy() + 0.5, r.w, 17.0), sub, 400, c.dim);
+        }
+    }
+}
+
+/// The list, a card about the chosen one, and what the keys do.
 fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let mut foot = a.cut_bottom(20.0);
@@ -151,36 +224,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
     a.cut_bottom(12.0);
     let mut side = a.cut_right(a.w * 0.4);
     a.cut_right(14.0);
-    if st.results.is_empty() {
-        ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
-        return;
-    }
-    for (i, h) in st.results.iter().take(ROWS).enumerate() {
-        let r = a.cut_top(ROW);
-        let q = r.inset(0.0, 1.5);
-        if i == st.selected {
-            ui.out.ring = Some((q, 13.0));
-        }
-        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i));
-        s.role = Role::Radio(i == st.selected);
-        s.alt = match (&h.act, &h.icon) {
-            (Act::Launch(id), _) => Act::Open(What::Menu(Menu::StartApp(id.clone()))),
-            (_, IconRef::File(p)) => Act::Open(What::Menu(Menu::File(p.clone()))),
-            _ => Act::None,
-        };
-        let mut r = q.inset(10.0, 0.0);
-        ui.picture(&h.icon, r.cut_left(30.0).center(28.0, 28.0));
-        r.cut_left(12.0);
-        let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
-        ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
-        r.cut_right(8.0);
-        if h.sub.is_empty() {
-            ui.text(&h.title, r, 13.5, 600, c.text);
-        } else {
-            ui.text(&h.title, rect(r.x, r.y + 5.0, r.w, 20.0), 13.5, 600, c.text);
-            ui.text(&h.sub, rect(r.x, r.y + 24.0, r.w, 17.0), 11.5, 400, c.dim);
-        }
-    }
+    hits(ui, a, ROW);
     let Some(h) = st.results.get(st.selected) else { return };
     ui.card(side);
     side = side.inset(14.0, 16.0);
@@ -207,5 +251,38 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.p.icon(*gl, r.cut_left(18.0), 14.0, if bad { c.bad } else { c.dim });
         r.cut_left(10.0);
         ui.text(l, r, 13.0, 400, if bad { c.bad } else { c.text });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn typing_does_not_move_the_field() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.apps = (0..40).map(|n| smooth_platform::apps::App { id: format!("app{n}"), name: format!("App {n}"), ..Default::default() }).collect();
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let start = (size(&st, ctx), crate::views::key(&st, &What::Start));
+        for q in ["a", "app 3", "zzzz"] {
+            st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new(q));
+            st.results = crate::search::results(&st, q);
+            assert_eq!(size(&st, ctx), start.0, "{q}");
+            // The list changes, the field stays the very same one.
+            assert_eq!(crate::views::change(&start.1, &crate::views::key(&st, &What::Start)), crate::views::Change::Content);
+        }
+    }
+    #[test]
+    fn first_follows_selection() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.apps = (0..12).map(|n| smooth_platform::apps::App { id: format!("app{n}"), name: format!("App {n}"), ..Default::default() }).collect();
+        assert_eq!(first(&st), 0);
+        st.results = crate::search::results(&st, "app");
+        let max = st.results.len().saturating_sub(rows(&st));
+        for (sel, want) in [(0, 0), (6, 0), (7, 1), (9, 3), (st.results.len() - 1, max), (99, max)] {
+            st.selected = sel;
+            assert_eq!(first(&st), want, "selected {sel}");
+        }
     }
 }

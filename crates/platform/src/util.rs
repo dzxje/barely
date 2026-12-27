@@ -1,4 +1,5 @@
 //! Small helpers shared by the other modules.
+use smooth_core::i18n::Tongue;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::*;
@@ -111,10 +112,43 @@ pub fn reg_set_text(root: HKEY, path: &str, name: &str, value: &str) -> Result<(
 pub fn reg_set_u32(root: HKEY, path: &str, name: &str, value: u32) -> Result<()> {
     unsafe { RegSetKeyValueW(root, &HSTRING::from(path), &HSTRING::from(name), REG_DWORD.0, Some(&value as *const _ as _), 4).ok() }
 }
+pub fn reg_set_bytes(root: HKEY, path: &str, name: &str, value: &[u8]) -> Result<()> {
+    unsafe { RegSetKeyValueW(root, &HSTRING::from(path), &HSTRING::from(name), REG_BINARY.0, Some(value.as_ptr() as _), value.len() as u32).ok() }
+}
 pub fn reg_delete(root: HKEY, path: &str, name: &str) {
     unsafe {
         let _ = RegDeleteKeyValueW(root, &HSTRING::from(path), &HSTRING::from(name));
     }
+}
+
+/// Runs a program without a window and gives back what it prints, or nothing if it fails or takes too long.
+pub fn output(exe: &std::path::Path, args: &[&str], patience: std::time::Duration) -> Option<String> {
+    output_of(std::process::Command::new(exe).args(args), patience).filter(|o| o.1).map(|o| o.0)
+}
+/// The same for a program that needs more than arguments, and whether it ended well.
+pub fn output_of(what: &mut std::process::Command, patience: std::time::Duration) -> Option<(String, bool)> {
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    let quiet = windows::Win32::System::Threading::CREATE_NO_WINDOW.0;
+    let mut p = what.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(quiet).spawn().ok()?;
+    let mut out = p.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    // Read apart: a full pipe would stop the program, and a silent one would stop us.
+    thread("output", move || {
+        let mut b = vec![];
+        let _ = out.read_to_end(&mut b);
+        let _ = tx.send(b);
+    });
+    let end = std::time::Instant::now() + patience;
+    let said = rx.recv_timeout(patience);
+    // One that has said everything may still not go.
+    while std::time::Instant::now() < end && matches!(p.try_wait(), Ok(None)) {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let _ = p.kill();
+    let well = p.wait().is_ok_and(|s| s.success());
+    said.ok().map(|b| (String::from_utf8_lossy(&b).into_owned(), well))
 }
 
 /// Removes a key and everything in it.
@@ -142,7 +176,7 @@ pub struct SystemLook {
     pub transparency: bool,
     pub animations: bool,
     pub h24: bool,
-    pub polish: bool,
+    pub tongue: Tongue,
     /// The accent colour of Windows as `0xrrggbb`. Programs with moving wallpapers can keep it in step with the picture.
     pub accent: Option<u32>,
 }
@@ -154,12 +188,18 @@ pub fn system_look() -> SystemLook {
         let mut lang = [0u16; 85];
         windows::Win32::Globalization::GetUserDefaultLocaleName(&mut lang);
         let h24 = reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sShortTime").is_none_or(|f| f.contains('H'));
+        let shown = windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff;
+        let is = |id: u16, name: &str| shown == id || text(&lang).starts_with(name);
         SystemLook {
             dark: reg_u32(HKEY_CURRENT_USER, P, "SystemUsesLightTheme") != Some(1),
             transparency: reg_u32(HKEY_CURRENT_USER, P, "EnableTransparency") != Some(0),
             animations: anim.as_bool(),
             h24,
-            polish: windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff == 0x15 || text(&lang).starts_with("pl"),
+            tongue: match () {
+                _ if is(0x15, "pl") => Tongue::Polish,
+                _ if is(0x2a, "vi") => Tongue::Vietnamese,
+                _ => Tongue::English,
+            },
             // Kept as 0xaabbggrr.
             accent: reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor").map(|c| c.swap_bytes() >> 8),
         }
@@ -277,6 +317,55 @@ pub fn sha256(b: &[u8]) -> String {
     let ok = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, b, &mut sum) }.is_ok();
     sum.iter().filter(|_| ok).map(|b| format!("{b:02x}")).collect()
 }
+/// UTC seconds for what the clocks of a zone like `Asia/Tokyo` show, or nothing if Windows does not know it.
+pub fn zone_to_utc(zone: &str, t: i64) -> Option<i64> {
+    use windows::Win32::Globalization::*;
+    let day = smooth_core::date::Date::of(t);
+    let s = t.rem_euclid(86400) as i32;
+    let mut name: Vec<u16> = zone.encode_utf16().collect();
+    let n = name.len() as i32;
+    name.push(0);
+    unsafe {
+        let mut e = UErrorCode::default();
+        // An unknown one would quietly be taken for Greenwich.
+        let (mut b, mut system) = ([0u16; 128], 0i8);
+        ucal_getCanonicalTimeZoneID(name.as_ptr(), n, b.as_mut_ptr(), b.len() as i32, &mut system, &mut e);
+        if e.0 > 0 || n == 0 {
+            return None;
+        }
+        let c = ucal_open(name.as_ptr(), n, None, UCAL_GREGORIAN, &mut e);
+        if e.0 > 0 || c.is_null() {
+            return None;
+        }
+        ucal_setMillis(c, 0.0, &mut e);
+        ucal_setDateTime(c, day.y, day.m as i32 - 1, day.d as i32, s / 3600, s / 60 % 60, s % 60, &mut e);
+        let ms = ucal_getMillis(c as _, &mut e);
+        ucal_close(c);
+        (e.0 <= 0).then_some((ms / 1000.0) as i64)
+    }
+}
+/// Lock something up so that only this user on this computer can read it, or open it again.
+pub fn seal(b: &[u8]) -> Option<Vec<u8>> {
+    lock(b, true)
+}
+pub fn unseal(b: &[u8]) -> Option<Vec<u8>> {
+    lock(b, false)
+}
+fn lock(b: &[u8], up: bool) -> Option<Vec<u8>> {
+    use windows::Win32::Security::Cryptography::*;
+    unsafe {
+        let from = CRYPT_INTEGER_BLOB { cbData: b.len() as u32, pbData: b.as_ptr() as _ };
+        let mut to = CRYPT_INTEGER_BLOB::default();
+        if up {
+            CryptProtectData(&from, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut to).ok()?;
+        } else {
+            CryptUnprotectData(&from, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut to).ok()?;
+        }
+        let out = std::slice::from_raw_parts(to.pbData, to.cbData as usize).to_vec();
+        let _ = LocalFree(Some(HLOCAL(to.pbData as _)));
+        Some(out)
+    }
+}
 pub fn file_stem(path: &str) -> String {
     std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
@@ -360,10 +449,55 @@ pub fn give_back() {
     }
 }
 
+/// Ask for full speed even on battery and beside busy programs: Windows slows down what is not in front, and the bar
+/// hardly ever is. For the thread of the interface; it costs nothing while nothing happens.
+pub fn stay_quick() {
+    use windows::Win32::System::Threading::*;
+    let how = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED, StateMask: 0 };
+    unsafe {
+        let _ = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &how as *const _ as _, size_of_val(&how) as u32);
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
+    fn clocks_elsewhere() {
+        use super::zone_to_utc;
+        let t = smooth_core::date::Date::new(2026, 7, 1).at(9 * 60);
+        assert_eq!(zone_to_utc("Asia/Ho_Chi_Minh", t), Some(t - 7 * 3600));
+        assert_eq!(zone_to_utc("America/New_York", t), Some(t + 4 * 3600), "summer time");
+        let t = smooth_core::date::Date::new(2026, 1, 1).at(9 * 60);
+        assert_eq!(zone_to_utc("America/New_York", t), Some(t + 5 * 3600));
+        assert_eq!((zone_to_utc("Middle/Earth", t), zone_to_utc("", t)), (None, None));
+    }
+    #[test]
+    fn what_is_locked_up_can_be_opened_again() {
+        use super::{seal, unseal};
+        let secret = b"ntn_0123456789";
+        let shut = seal(secret).unwrap();
+        assert!(!shut.windows(4).any(|w| w == b"ntn_"));
+        assert_eq!(unseal(&shut).as_deref(), Some(&secret[..]));
+        assert_eq!(unseal(b"something else"), None);
+    }
+    #[test]
     fn sums() {
         assert_eq!(super::sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+}
+
+#[cfg(test)]
+mod output_tests {
+    use std::time::{Duration, Instant};
+    #[test]
+    fn a_program_is_heard_or_given_up() {
+        let cmd = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\cmd.exe");
+        let run = |line: &str, s: u64| super::output(&cmd, &["/c", line], Duration::from_secs(s));
+        assert_eq!(run("echo hello", 10).as_deref().map(str::trim), Some("hello"));
+        assert_eq!(run("exit 3", 10), None);
+        let start = Instant::now();
+        assert_eq!(run("pause", 0), None);
+        assert!(start.elapsed() < Duration::from_secs(5));
     }
 }

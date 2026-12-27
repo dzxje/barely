@@ -125,6 +125,7 @@ pub fn uninstall() -> Done {
     std::thread::sleep(Duration::from_millis(1500));
     taskbar::restore();
     let _ = claude_undo();
+    let _ = claude_hooks(false);
     set_autostart(false)?;
     let _ = std::fs::remove_file(shortcut());
     if exe() == to {
@@ -193,6 +194,24 @@ fn line_of(m: &serde_json::Map<String, serde_json::Value>) -> Option<&str> {
 pub fn claude_ready() -> bool {
     read_settings().is_ok_and(|m| line_of(&m).is_some_and(|c| c.contains(FLAG)))
 }
+/// The settings as they were before the first change.
+fn keep_copy() -> Result<(), String> {
+    let p = claude_settings();
+    let copy = p.with_extension("json.before-smooth");
+    if p.exists() && !copy.exists() {
+        std::fs::copy(&p, &copy).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+/// This program, for whatever shell Claude Code uses: forward slashes work in all of them.
+fn own_path() -> String {
+    let path = util::short_path(&exe()).replace('\\', "/");
+    if path.contains(' ') {
+        format!("\"{path}\"")
+    } else {
+        path
+    }
+}
 /// Called only when the user asks for it.
 pub fn claude_setup() -> Result<(), String> {
     let mut m = read_settings()?;
@@ -207,13 +226,8 @@ pub fn claude_setup() -> Result<(), String> {
             let _ = std::fs::remove_file(earlier_line());
         }
     }
-    let copy = p.with_extension("json.before-smooth");
-    if p.exists() && !copy.exists() {
-        std::fs::copy(&p, &copy).map_err(|e| e.to_string())?;
-    }
-    // Runs in whatever shell Claude Code uses: forward slashes work in all of them.
-    let path = util::short_path(&exe()).replace('\\', "/");
-    let path = if path.contains(' ') { format!("\"{path}\"") } else { path };
+    keep_copy()?;
+    let path = own_path();
     let mut line = m.get("statusLine").and_then(|l| l.as_object()).cloned().unwrap_or_default();
     line.insert("type".into(), "command".into());
     line.insert("command".into(), format!("{path} {FLAG}").into());
@@ -232,6 +246,39 @@ fn claude_undo() -> Result<(), String> {
         }
     }
     write_settings(m)
+}
+
+/// Let Claude Code tell what its sessions do, or no longer. Called only when the user asks for it.
+pub fn claude_hooks(on: bool) -> Result<(), String> {
+    use smooth_core::claude::{attach, attached, detach, FLAG};
+    let mut m = read_settings()?;
+    let was = m.clone();
+    if on {
+        if !claude_settings().parent().is_some_and(|d| d.is_dir()) {
+            return Err(tr("Claude Code was not found on this computer").into());
+        }
+        if !attach(&mut m, &format!("{} {FLAG}", own_path())) {
+            return Err(format!("{}: {}", tr("This file cannot be read"), claude_settings().display()));
+        }
+        if m == was {
+            return Ok(());
+        }
+        keep_copy()?;
+    } else if attached(&m) {
+        detach(&mut m);
+    } else {
+        return Ok(());
+    }
+    write_settings(m)
+}
+/// The hook itself: pass on what matters, and never say a word, which would be taken for an answer.
+pub fn claude_hook() {
+    let mut json = String::new();
+    let _ = std::io::stdin().read_to_string(&mut json);
+    if let Some(mut t) = smooth_core::claude::hear(&json) {
+        (t.window, t.unsure) = smooth_platform::kin::window(&t.project);
+        crate::win::tell(&t);
+    }
 }
 
 /// Windows would look in its own folder first and find the `bash` of its Linux subsystem there.
@@ -275,4 +322,31 @@ pub fn claude_line() {
         out += &format!(" · {} {:.0}%{left}", if w.length < 86400 { "5h" } else { "7d" }, ai.shown(w.used / 100.0) * 100.0);
     }
     println!("{out}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn hooks_come_and_go_and_leave_the_rest_alone() {
+        let dir = std::env::temp_dir().join(format!("smooth-claude-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("CLAUDE_CONFIG_DIR", &dir);
+        let file = dir.join("settings.json");
+        let before = r#"{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo hi"}]}]}}"#;
+        std::fs::write(&file, before).unwrap();
+        let read = |p: &Path| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(p).unwrap()).unwrap();
+        claude_hooks(true).unwrap();
+        assert_eq!(read(&file)["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        assert!(read(&file)["hooks"]["PermissionRequest"][0]["hooks"][0]["command"].as_str().unwrap().ends_with(smooth_core::claude::FLAG));
+        claude_hooks(false).unwrap();
+        let first: serde_json::Value = serde_json::from_str(before).unwrap();
+        assert_eq!((read(&file), read(&dir.join("settings.json.before-smooth"))), (first.clone(), first));
+        // A file nobody can read stays as it is.
+        std::fs::write(&file, "{ nonsense").unwrap();
+        assert!(claude_hooks(true).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ nonsense");
+        std::env::remove_var("CLAUDE_CONFIG_DIR");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

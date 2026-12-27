@@ -1,13 +1,16 @@
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
+use smooth_core::claude::Told;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Config, Island};
-use smooth_core::date::Date;
+use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
+use smooth_core::remind;
+use smooth_core::shortcuts::{Chord, Deed};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
@@ -36,6 +39,8 @@ pub enum What {
     Switcher,
     Quick(Quick),
     Widget(Island),
+    /// Processor, memory and disks together, where they share an island.
+    System,
     Weather,
     /// The windows of one app.
     Windows(String),
@@ -47,14 +52,63 @@ pub enum What {
     Welcome(u8),
 }
 
+/// What the computer does when it is left alone: seconds, 0 for never, and what closing the lid does.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Habits {
+    /// On the mains or on the battery: Windows keeps both apart.
+    pub plugged: bool,
+    pub screen: Option<u32>,
+    pub sleep: Option<u32>,
+    pub lid: Option<u32>,
+}
+impl Habits {
+    pub fn read(plugged: bool) -> Habits {
+        use os::idle::{read, Habit};
+        Habits { plugged, screen: read(Habit::Screen, plugged), sleep: read(Habit::Sleep, plugged), lid: read(Habit::Lid, plugged) }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quick {
     Main,
     Tray,
     Wifi,
     Bluetooth,
+    Pair,
     Sound,
     Power,
+    Cast,
+    Night,
+    Awake,
+    Access,
+}
+
+/// How long the computer is kept from falling asleep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stay {
+    No,
+    Minutes(u32),
+    /// Until somebody says otherwise.
+    On,
+}
+/// A shortcut that is being chosen.
+#[derive(Clone, Copy, Debug)]
+pub struct Recording {
+    pub deed: Deed,
+    /// What is said about it, and the keys that could not be had.
+    pub says: &'static str,
+    pub bad: Option<Chord>,
+    /// Ctrl, Alt, Shift and Windows as they are held right now.
+    pub held: [bool; 4],
+    /// Nobody waits for ever.
+    pub until: Instant,
+}
+/// It is being kept awake.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Awake {
+    pub how: Stay,
+    /// When that ends, if it does, and the same in local time.
+    pub until: Option<(Instant, i64)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -76,17 +130,20 @@ pub enum Page {
     General,
     Look,
     Bar,
+    Islands,
     Home,
     Search,
     Alerts,
     Keys,
     Ai,
+    Calendars,
     Feeds,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 13] =
+        [Page::General, Page::Look, Page::Bar, Page::Islands, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Calendars, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -107,6 +164,8 @@ pub enum Field {
     Town,
     Github,
     Calendar,
+    /// The token of Notion.
+    Notion,
     /// A file or address with limits.
     Limits,
     Name,
@@ -114,6 +173,39 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+}
+
+impl Field {
+    /// Shown as dots, never copied out, and gone when the panel is.
+    pub fn secret(self) -> bool {
+        matches!(self, Field::WifiPassword | Field::Notion)
+    }
+}
+
+/// A calendar that is linked, and how that went the last time.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Linked {
+    /// Its address; `notion`, or `notion:` and the id of a database.
+    pub key: String,
+    pub name: String,
+    /// How many events it has around these days; for `notion` how many databases.
+    pub count: usize,
+    pub trouble: Option<Trouble>,
+    /// Local seconds.
+    pub at: i64,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// No answer; what was there before is still shown.
+    Away,
+    /// The address leads nowhere any more.
+    Gone,
+    /// Something answers, but it is no calendar.
+    Strange,
+    /// The token is not accepted.
+    Refused,
+    /// The token may not read any database with a date.
+    Nothing,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,6 +216,11 @@ pub enum Slide {
     Seek,
     Tint,
     IconSize,
+    BarHeight,
+    BarGap,
+    BarRound,
+    /// Of the night light.
+    Warmth,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,16 +284,49 @@ pub enum Act {
     CopyCode,
     Day(Date),
     Month,
+    AgendaMore,
     EventDelete(usize),
     Field(Field),
     Submit(Field),
+    /// Link the calendar at this address.
+    CalendarAdd(String),
+    CalendarsNow,
+    /// List what takes the most memory, or what works the hardest.
+    TopBy(bool),
+    NotionForget,
     Slide(Slide),
     Result(usize),
     Session(Session),
     Wifi(bool),
     Bluetooth(bool),
+    /// Show the picture on the wireless display with this id.
+    CastTo(String),
+    CastStop,
+    /// Pair with the Bluetooth device with this id.
+    PairWith(String),
+    PairAnswer(bool),
+    PairStop,
+    Spread(os::cast::Spread),
+    SpreadKeep,
+    NightLight(bool),
+    Awake(Stay),
+    /// Mute every microphone, or let them hear again.
+    MicMute(bool),
+    /// Put the settings away; a sign on the bar brings them back.
+    Tuck,
+    /// Close them.
+    Shut,
+    /// Wait for the keys that shall do this from now on.
+    Record(Deed),
+    /// Switch an accessibility aid.
+    Aid(os::access::Aid, bool),
+    /// Show what the computer does when it is left alone, plugged in or not.
+    HabitsFor(bool),
+    /// One step longer, or shorter.
+    Habit(os::idle::Habit, bool),
     Connect(String, bool),
     Disconnect,
+    Device(String, bool),
     Output(String),
     Mixer,
     Mute,
@@ -266,9 +396,13 @@ pub struct Toast {
 pub enum To {
     /// Whoever sent it.
     Sender,
+    /// This window.
+    Window(isize),
     /// A thread of T3 Code.
     Thread(String),
     Update,
+    /// This calendar can be linked.
+    Calendar(String),
 }
 
 /// What is known about new versions.
@@ -328,7 +462,11 @@ pub enum Pill {
     Code,
     Timer,
     Media,
-    Next(usize),
+    /// Something in the agenda that begins within the hour.
+    Next {
+        title: String,
+        start: i64,
+    },
     Idle,
 }
 
@@ -380,14 +518,33 @@ pub struct State {
     pub toast: Option<Toast>,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
+    /// Sessions of Claude Code that wait for the user, and the window each is in.
+    pub claude: Vec<Told>,
+    pub awake: Option<Awake>,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    /// The toast is the answer to a shortcut that was just pressed.
+    pub answer_until: Option<Instant>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
     pub events: Vec<Event>,
+    /// `top` is about memory.
+    pub top_memory: bool,
+    pub linked: Vec<Linked>,
+    /// The accessibility aids that can be switched, and whether they are on.
+    pub aids: Vec<(os::access::Aid, bool)>,
+    pub habits: Habits,
+    /// The night light, where Windows lets us have it.
+    pub night: Option<os::night::Night>,
+    /// Displays the picture can go to.
+    pub cast: os::cast::Cast,
+    /// Bluetooth devices that can be added.
+    pub pair: os::pair::Pairing,
+    /// There is a token for Notion.
+    pub notion: bool,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
@@ -404,6 +561,7 @@ pub struct State {
     // The interface itself.
     pub tab: Tab,
     pub day: Date,
+    pub agenda_from: usize,
     pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
@@ -419,8 +577,28 @@ pub struct State {
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
+    /// The page of the settings that was open when they were put away.
+    pub tucked: Option<Page>,
+    pub recording: Option<Recording>,
+    /// Shortcuts Windows would not give us, as somebody else has them.
+    pub refused: Vec<Deed>,
     pub claude_ready: bool,
     pub autostart: bool,
+}
+
+/// Whether an id from Windows' list means the program at `path`. Apps of the Store are listed by family,
+/// `Name_hash`, and lie in a folder `Name_version_kind__hash`.
+fn same_program(id: &str, path: &str) -> bool {
+    let family = path.split('\\').skip_while(|p| !p.eq_ignore_ascii_case("WindowsApps")).nth(1).and_then(|f| Some((f.split_once('_')?.0, f.rsplit_once('_')?.1)));
+    id.eq_ignore_ascii_case(path) || family.is_some_and(|(name, hash)| id.eq_ignore_ascii_case(&format!("{name}_{hash}")))
+}
+#[test]
+fn a_store_app_is_one_program() {
+    let teams = r"C:\Program Files\WindowsApps\MSTeams_25.1.2.3_x64__8wekyb3d8bbwe\ms-teams.exe";
+    assert!(same_program("MSTeams_8wekyb3d8bbwe", teams));
+    assert!(!same_program("Claude_pzs8sxrjxfjjc", teams));
+    assert!(same_program(r"c:\apps\discord.exe", r"C:\Apps\Discord.exe"));
+    assert!(!same_program("MSTeams_8wekyb3d8bbwe", r"C:\Apps\Discord.exe"));
 }
 
 impl State {
@@ -441,6 +619,8 @@ impl State {
             active: 0,
             attention: Default::default(),
             agents: None,
+            claude: vec![],
+            awake: None,
             tasks: vec![],
             order: vec![],
             taskbar_pins: vec![],
@@ -469,10 +649,19 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            answer_until: None,
             tray: vec![],
             weather: None,
             towns: vec![],
             events: vec![],
+            top_memory: false,
+            linked: vec![],
+            aids: vec![],
+            habits: Habits::default(),
+            night: None,
+            cast: Default::default(),
+            pair: Default::default(),
+            notion: false,
             own: vec![],
             todos: vec![],
             stash: Default::default(),
@@ -487,6 +676,7 @@ impl State {
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
+            agenda_from: 0,
             month: false,
             drafts: Default::default(),
             field: None,
@@ -499,6 +689,9 @@ impl State {
             switch: vec![],
             monitor: 0,
             main: 0,
+            tucked: None,
+            recording: None,
+            refused: vec![],
             claude_ready: false,
             autostart: false,
         }
@@ -550,6 +743,17 @@ impl State {
         }
         self.names.get(id).cloned().unwrap_or_else(|| os::util::file_stem(id))
     }
+    /// Programs that are recording. Windows no longer writes that down for all of them, so whoever
+    /// has a microphone open counts too.
+    pub fn listening(&self) -> Vec<String> {
+        let mut out = self.in_use.microphone.clone();
+        out.extend(self.sound.listeners.iter().filter(|l| !self.in_use.microphone.iter().any(|m| same_program(m, l))).cloned());
+        out
+    }
+    /// Whether an icon of the tray is worth showing: next to the shell's own sign the one of Windows says nothing new.
+    pub fn in_tray(&self, t: &os::tray::Icon) -> bool {
+        t.available() && !(t.of_microphone() && !self.sound.listeners.is_empty())
+    }
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
     }
@@ -593,11 +797,19 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else {
+            self.pill_at_ease()
+        }
+    }
+    /// What the pill shows when nothing presses. What begins within ten minutes goes before the music.
+    fn pill_at_ease(&self) -> Pill {
+        let next = self.next_event();
+        let close = next.is_some_and(|e| e.0 - self.now <= remind::AHEAD);
+        if !close && self.claude.is_empty() && self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
-        } else if let Some(i) = self.next_event() {
-            Pill::Next(i)
-        } else if !self.busy_agents().is_empty() {
+        } else if let Some((start, title, _)) = next.filter(|_| close || self.claude.is_empty()) {
+            Pill::Next { title: title.into(), start }
+        } else if !self.claude.is_empty() || !self.busy_agents().is_empty() {
             Pill::Agents
         } else if self.track.is_some() {
             Pill::Media
@@ -621,22 +833,36 @@ impl State {
     }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
-        t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
+        t.windows.iter().any(|w| self.attention.contains(w) || self.claude.iter().any(|a| a.window == *w))
+            || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
     }
-    /// An event starting within the hour.
-    fn next_event(&self) -> Option<usize> {
-        self.events.iter().position(|e| !e.all_day && e.start >= self.now - 300 && e.start <= self.now + 3600)
+    /// Linked events and own entries that have a time of day: start, title, place.
+    fn with_a_time(&self) -> impl Iterator<Item = (i64, &str, &str)> {
+        let linked = self.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str(), e.place.as_str()));
+        // An own entry at midnight was given no time.
+        linked.chain(self.own.iter().filter(|e| minutes(e.start) != 0).map(|e| (e.start, e.title.as_str(), "")))
+    }
+    /// The same in order, and what is there twice only once.
+    pub fn timed(&self) -> Vec<(i64, &str, &str)> {
+        let mut v: Vec<_> = self.with_a_time().collect();
+        v.sort_by_key(|e| (e.0, e.1));
+        v.dedup_by_key(|e| (e.0, e.1));
+        v
+    }
+    /// What starts within the hour, or has only just.
+    fn next_event(&self) -> Option<(i64, &str, &str)> {
+        self.with_a_time().filter(|e| e.0 >= self.now - 300 && e.0 <= self.now + 3600).min_by_key(|e| e.0)
     }
     /// Events of one day, own ones included, in order: start, end, title, place, index of an own event.
-    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, String, String, Option<usize>)> {
+    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, String, String, Option<usize>, String)> {
         let (a, b) = (day.at(0), day.add(1).at(0));
         let mut v: Vec<_> = self
             .events
             .iter()
             .filter(|e| e.start < b && e.end.max(e.start + 1) > a)
-            .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None))
+            .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None, e.link.clone()))
             .collect();
-        v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i))));
+        v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i), String::new())));
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
         v
     }
@@ -650,7 +876,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
         st.main = 1;
         for (hwnd, id, monitor) in [(10, "a", 1), (11, "a", 2), (12, "b", 1)] {
             st.wins.push(os::wins::Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor });
@@ -673,13 +899,44 @@ mod tests {
     }
     #[test]
     fn a_holiday_lasts_all_day() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
         let d = Date::new(2026, 12, 24);
-        st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
+        st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true, ..Default::default() }];
         for day in [d, d.add(1)] {
             let v = st.agenda(day);
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
+    }
+    #[test]
+    fn what_begins_soon_goes_before_the_music() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
+        let d = Date::new(2026, 12, 24);
+        let linked = |title: &str, start, all_day| Event { title: title.into(), start, end: start + 1800, all_day, ..Default::default() };
+        let own = |title: &str, start| OwnEvent { title: title.into(), start };
+        st.events = vec![linked("Holiday", d.at(0), true), linked("Review", d.at(900), false)];
+        st.own = vec![own("Call", d.at(870)), own("Review", d.at(900)), own("Sometime", d.at(0))];
+        assert_eq!(st.timed().iter().map(|e| e.1).collect::<Vec<_>>(), ["Call", "Review"]);
+        st.track = Some(os::media::Track {
+            app: "p".into(),
+            title: "Song".into(),
+            artist: String::new(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 0.0,
+            at: Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        });
+        st.now = d.at(830);
+        assert_eq!(st.pill(), Pill::Media);
+        st.now = d.at(860);
+        assert_eq!(st.pill(), Pill::Next { title: "Call".into(), start: d.at(870) });
+        st.track = None;
+        st.now = d.at(830);
+        assert_eq!(st.pill(), Pill::Next { title: "Call".into(), start: d.at(870) });
     }
 }

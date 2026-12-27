@@ -21,6 +21,13 @@ const HINTS: &[&str] = &[
     "logowani",
     "autoryz",
     "uwierzyteln",
+    "mã xác",
+    "mã đăng nhập",
+    "mã bảo mật",
+    "xác thực",
+    "xác minh",
+    "đăng nhập",
+    "mật khẩu một lần",
     "código",
     "codigo",
     "codice",
@@ -84,6 +91,12 @@ mod tests {
         assert_eq!(find("Verification code: 7KQ2XM").as_deref(), Some("7KQ2XM"));
         assert_eq!(find("Kod: 0042. Ważny 10 minut").as_deref(), Some("0042"));
         assert_eq!(find("G-123456 is your Google verification code").as_deref(), Some("123456"));
+    }
+    #[test]
+    fn understands_vietnamese() {
+        assert_eq!(find("Mã xác thực của bạn là 482913. Không chia sẻ mã này.").as_deref(), Some("482913"));
+        assert_eq!(find("Dùng 731 204 để đăng nhập").as_deref(), Some("731204"));
+        assert_eq!(find("Mã đơn hàng 482913 đang được giao"), None);
     }
     #[test]
     fn ignores() {

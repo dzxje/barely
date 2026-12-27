@@ -12,7 +12,9 @@ use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME};
 use windows::Win32::Storage::Packaging::Appx::{GetStagedPackageOrigin, PackageOrigin, PackageOrigin_Inbox};
 use windows::Win32::System::Com::*;
-use windows::Win32::System::Registry::{RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_NAME};
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME,
+};
 use windows::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects, INFINITE};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
@@ -316,9 +318,114 @@ pub fn launch(id: &str, admin: bool) -> bool {
     crate::util::run(&if direct { id.to_string() } else { format!("shell:AppsFolder\\{id}") }, "", admin)
 }
 
+pub fn is_explorer(id: &str) -> bool {
+    let id = id.to_lowercase();
+    id == smooth_core::tasks::EXPLORER.to_lowercase() || id == "explorer.exe" || id.ends_with("\\explorer.exe")
+}
+/// Whether files let go on an app may be handed to it. Games take none, and File Explorer would copy them.
+pub fn takes_files(id: &str) -> bool {
+    !id.starts_with("steam:") && !is_explorer(id)
+}
+
+/// Open files with an app. `false` if that cannot be done, and nothing has happened to them then.
+pub fn open_with(id: &str, files: &[String]) -> bool {
+    if !takes_files(id) || files.is_empty() {
+        return false;
+    }
+    let exe = |p: &str| p.to_lowercase().ends_with(".exe");
+    let direct = id.contains(":\\") || id.starts_with("\\\\");
+    if direct && exe(id) {
+        return crate::util::run(id, &arguments(files), false);
+    }
+    if !direct && id.contains('!') {
+        // This only works on a thread with an apartment of its own, which has to stay while the app starts.
+        let (id, files) = (id.to_string(), files.to_vec());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            }
+            let _ = tx.send(activate_files(&id, &files).is_ok());
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        });
+        return rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap_or(false);
+    }
+    let Some(i) = item(id).ok().and_then(|i| i.cast::<IShellItem2>().ok()) else { return false };
+    let target = prop(&i, &PKEY_Link_TargetParsingPath);
+    // A shortcut with arguments of its own starts something else than its program does.
+    let plain = prop(&i, &PKEY_Link_Arguments).is_empty();
+    plain && exe(&target) && takes_files(&target) && Path::new(&target).is_file() && crate::util::run(&target, &arguments(files), false)
+}
+/// Hand files to a packaged app, the way Windows does for "Open with". An error if it does not take such files.
+fn activate_files(id: &str, files: &[String]) -> Result<()> {
+    let ext = Path::new(&files[0]).extension().map(|e| format!(".{}", e.to_string_lossy())).ok_or(E_FAIL)?;
+    unsafe {
+        let lists: Vec<_> = files.iter().map(|f| ILCreateFromPathW(&HSTRING::from(f))).collect();
+        let open = || -> Result<()> {
+            if lists.iter().any(|l| l.is_null()) {
+                return Err(E_FAIL.into());
+            }
+            let all = SHCreateShellItemArrayFromIDLists(&lists.iter().map(|l| l.cast_const()).collect::<Vec<_>>())?;
+            let handlers = SHAssocEnumHandlers(&HSTRING::from(ext.as_str()), ASSOC_FILTER_NONE)?;
+            loop {
+                let (mut one, mut n) = ([None], 0);
+                handlers.Next(&mut one, Some(&mut n))?;
+                let Some(h) = one[0].take().filter(|_| n > 0) else { return Err(E_FAIL.into()) };
+                if h.cast::<IObjectWithAppUserModelID>().and_then(|o| o.GetAppID()).map(take).is_ok_and(|a| a.eq_ignore_ascii_case(id)) {
+                    return h.Invoke(&all.BindToHandler::<_, IDataObject>(None, &BHID_DataObject)?);
+                }
+            }
+        };
+        let done = open();
+        lists.iter().for_each(|l| ILFree(Some(l.cast_const())));
+        done
+    }
+}
+/// Paths as one command line, each in quotes, so that the program reads back exactly these.
+fn arguments(files: &[String]) -> String {
+    let quoted = |f: &String| {
+        let mut out = String::from('"');
+        let mut slashes = 0;
+        for c in f.chars() {
+            // Backslashes count only before a quote, where each has to be doubled.
+            if c == '"' {
+                out.extend(std::iter::repeat_n('\\', slashes + 1));
+            }
+            slashes = if c == '\\' { slashes + 1 } else { 0 };
+            out.push(c);
+        }
+        out.extend(std::iter::repeat_n('\\', slashes));
+        out.push('"');
+        out
+    };
+    files.iter().map(quoted).collect::<Vec<_>>().join(" ")
+}
+
+const TASKBAND: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband";
+
+/// Reports the pins of the Windows taskbar whenever something is pinned to it or taken off; sleeps in between.
+pub fn watch_pins(post: Post<Vec<Shortcut>>) {
+    crate::util::thread("pins", move || unsafe {
+        let mut k = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(TASKBAND), None, KEY_NOTIFY | KEY_READ, &mut k).is_err() {
+            return;
+        }
+        let look = || reg_bytes(HKEY_CURRENT_USER, TASKBAND, "Favorites");
+        let mut last = look();
+        while RegNotifyChangeKeyValue(k, false, REG_NOTIFY_CHANGE_LAST_SET, None, false).is_ok() {
+            // Explorer writes several values, one after the other.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let now = look();
+            if now != last {
+                last = now;
+                post(taskbar_pins());
+            }
+        }
+    });
+}
 /// What is pinned to the Windows taskbar, in its order.
 pub fn taskbar_pins() -> Vec<Shortcut> {
-    let blob = reg_bytes(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband", "Favorites").unwrap_or_default();
+    let blob = reg_bytes(HKEY_CURRENT_USER, TASKBAND, "Favorites").unwrap_or_default();
     let mut out: Vec<Shortcut> = vec![];
     let mut at = 0;
     // Records of: one byte, a length, an item id list. 0xFF ends them.
@@ -509,6 +616,27 @@ pub fn watch(post: Post<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn paths_come_back_from_the_command_line_as_they_were() {
+        let files: Vec<String> = [r"C:\a b\c.txt", "D:\\", r"\\server\share\x & y %PATH% ^.png", "odd \"name\"", "end\\\\", "Tiếng Việt.docx"].map(String::from).to_vec();
+        let line = HSTRING::from(format!("x {}", arguments(&files)));
+        let mut n = 0;
+        let back: Vec<String> = unsafe {
+            let v = CommandLineToArgvW(&line, &mut n);
+            let out = std::slice::from_raw_parts(v, n as usize).iter().map(|a| a.to_string().unwrap()).collect();
+            let _ = LocalFree(Some(HLOCAL(v.cast())));
+            out
+        };
+        assert_eq!(back[1..], files[..]);
+    }
+    #[test]
+    fn games_and_file_explorer_take_no_files() {
+        for id in ["steam://rungameid/10", "Microsoft.Windows.Explorer", r"C:\Windows\Explorer.EXE"] {
+            assert!(!takes_files(id), "{id}");
+            assert!(!open_with(id, &["x".into()]), "{id}");
+        }
+        assert!(takes_files(r"C:\B\brave.exe") && takes_files("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"));
+    }
     #[test]
     fn a_shortcut_with_arguments_does_not_own_the_program() {
         let a = |n: &str, t: &str| App { id: n.into(), name: n.into(), target: t.into(), ..Default::default() };

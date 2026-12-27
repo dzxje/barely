@@ -1,7 +1,9 @@
 //! Reads calendars in iCalendar form and lists what happens between two days.
 use crate::date::{Date, DAY};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Event {
     pub title: String,
     pub place: String,
@@ -9,12 +11,66 @@ pub struct Event {
     pub start: i64,
     pub end: i64,
     pub all_day: bool,
+    /// Its page on the web, or nothing.
+    pub link: String,
+    /// Which of the linked calendars it is from. Never the address itself, which may be a secret.
+    #[serde(skip)]
+    pub from: String,
+}
+
+/// What somebody has pasted to add a calendar.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Address {
+    /// It can be tried.
+    Good(String),
+    /// The page people look at, not the file for programs.
+    Page,
+    /// Not encrypted.
+    Plain,
+    Nothing,
+}
+pub fn address(text: &str) -> Address {
+    let t = text.trim().trim_matches(['<', '>', '"']);
+    let Some((kind, rest)) = t.split_once("://") else { return Address::Nothing };
+    if rest.is_empty() || rest.contains(char::is_whitespace) {
+        return Address::Nothing;
+    }
+    match kind.to_ascii_lowercase().as_str() {
+        "https" | "webcal" | "webcals" => {}
+        "http" => return Address::Plain,
+        _ => return Address::Nothing,
+    }
+    let host = rest.split(['/', '?']).next().unwrap_or("").to_ascii_lowercase();
+    let is = |d: &str| host == d || host.ends_with(&format!(".{d}"));
+    if is("calendar.google.com") && !rest.contains("/calendar/ical/") || is("notion.so") || is("notion.site") || is("notion.com") {
+        return Address::Page;
+    }
+    // Outlook gives out both, next to each other.
+    let outlook = is("outlook.live.com") || is("outlook.office365.com") || is("outlook.office.com");
+    match rest.strip_suffix(".html").filter(|_| outlook) {
+        Some(r) => Address::Good(format!("https://{r}.ics")),
+        None if outlook && !rest.contains(".ics") => Address::Page,
+        None => Address::Good(format!("https://{rest}")),
+    }
+}
+/// Whether that is a calendar beyond doubt, so that it can be offered to somebody who has only copied it.
+pub fn surely(text: &str) -> Option<String> {
+    let Address::Good(a) = address(text) else { return None };
+    let file = a.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase().ends_with(".ics");
+    (file || text.trim().to_ascii_lowercase().starts_with("webcal")).then_some(a)
+}
+/// What the calendar calls itself.
+pub fn name(text: &str) -> Option<String> {
+    let unfolded = text.replace("\r\n", "\n").replace("\n ", "").replace("\n\t", "");
+    let mut head = unfolded.lines().take_while(|l| !l.starts_with("BEGIN:VEVENT"));
+    head.find_map(|l| property(l).filter(|p| p.0 == "X-WR-CALNAME").map(|p| unescape(p.2))).filter(|n| !n.is_empty())
 }
 
 #[derive(Default, Clone)]
 struct Raw<'a> {
     title: String,
     place: String,
+    link: String,
     /// By the clocks of its zone. The other times are local seconds.
     start: Option<(i64, bool, Option<&'a Zone>)>,
     end: Option<i64>,
@@ -191,6 +247,7 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
         match name.as_str() {
             "SUMMARY" => r.title = unescape(val),
             "LOCATION" => r.place = unescape(val),
+            "URL" if val.starts_with("https://") => r.link = val.trim().to_string(),
             "DTSTART" => r.start = read(params, val),
             "DTEND" => r.end = local(params, val),
             "DURATION" => r.length = length(val),
@@ -215,7 +272,7 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
             let s = here(t, zone);
             let gone = r.skip.contains(&s) || r.recurrence_id.is_none() && moved.iter().any(|m| m.0 == r.uid && m.1 == s);
             if !gone && s < hi && (s + len > lo || s >= lo) {
-                out.push(Event { title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day });
+                out.push(Event { title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day, link: r.link.clone(), from: String::new() });
             }
         };
         if r.rule.is_empty() || r.recurrence_id.is_some() {
@@ -335,6 +392,36 @@ fn repeat(rule: &str, start: i64, lo: i64, hi: i64, to_local: &dyn Fn(i64) -> i6
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn addresses_people_paste() {
+        let good = |s: &str| Address::Good(s.into());
+        for (t, a) in [
+            (" https://calendar.google.com/calendar/ical/a%40gmail.com/private-1/basic.ics\n", good("https://calendar.google.com/calendar/ical/a%40gmail.com/private-1/basic.ics")),
+            ("https://calendar.google.com/calendar/u/0?cid=abc", Address::Page),
+            ("https://calendar.google.com/calendar/embed?src=a", Address::Page),
+            ("webcal://p01-caldav.icloud.com/published/2/x", good("https://p01-caldav.icloud.com/published/2/x")),
+            ("WEBCALS://x.org/a.ics", good("https://x.org/a.ics")),
+            ("https://outlook.live.com/owa/calendar/1/2/cid-3/calendar.html", good("https://outlook.live.com/owa/calendar/1/2/cid-3/calendar.ics")),
+            ("https://outlook.live.com/calendar/0/view/month", Address::Page),
+            ("https://www.notion.so/me/Tasks-123", Address::Page),
+            ("http://x.org/a.ics", Address::Plain),
+            ("lunch at 13:00", Address::Nothing),
+            ("https://", Address::Nothing),
+            ("ftp://x/a.ics", Address::Nothing),
+        ] {
+            assert_eq!(address(t), a, "{t}");
+        }
+        assert!(surely("https://x.org/a.ics?key=1").is_some() && surely("webcal://p01.icloud.com/x").is_some());
+        assert!(surely("https://github.com/x").is_none() && surely("see https://x.org/a.ics").is_none());
+    }
+    #[test]
+    fn calendars_have_names_and_events_links() {
+        let t = "BEGIN:VCALENDAR\r\nX-WR-CALNAME:Lịch\\, của tô\r\n i\r\nBEGIN:VEVENT\r\nSUMMARY:A\r\nURL:https://x.org/1\r\nDTSTART:20261224T100000\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:B\r\nURL:file:///c:/x\r\nDTSTART:20261224T110000\r\nX-WR-CALNAME:no\r\nEND:VEVENT\r\nEND:VCALENDAR";
+        assert_eq!(name(t).as_deref(), Some("Lịch, của tôi"));
+        assert_eq!(name("BEGIN:VCALENDAR\nEND:VCALENDAR"), None);
+        let v = events(t, Date::new(2026, 12, 1), Date::new(2027, 1, 1), &|t| t);
+        assert_eq!(v.iter().map(|e| e.link.as_str()).collect::<Vec<_>>(), ["https://x.org/1", ""]);
+    }
     fn list(body: &str, from: Date, days: i64) -> Vec<(String, String)> {
         let t = format!("BEGIN:VCALENDAR\r\n{}\r\nEND:VCALENDAR", body.replace('\n', "\r\n"));
         events(&t, from, from.add(days), &|u| u + 3600).into_iter().map(|e| (e.title, format!("{} {}", Date::of(e.start).key(), crate::date::clock(crate::date::minutes(e.start), true)))).collect()

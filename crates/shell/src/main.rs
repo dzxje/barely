@@ -4,6 +4,7 @@ mod app;
 mod clips;
 mod drop;
 mod guard;
+mod hotkeys;
 mod icons;
 mod input;
 mod install;
@@ -21,7 +22,9 @@ mod uia;
 mod update;
 mod views;
 mod win;
+mod window;
 
+use smooth_core::config::{Config, Lang};
 use smooth_platform::{taskbar, util};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
@@ -29,7 +32,7 @@ use windows::Win32::UI::HiDpi::*;
 
 const HELP: &str = "smooth [option]
   (nothing)     start, or open the settings of the running copy
-  --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
+  --try         start beside the Windows taskbar: nothing is hidden, only the Windows key is taken
   --quit        end the running copy
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
@@ -54,7 +57,9 @@ fn main() {
         }
     };
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-    smooth_core::i18n::set_polish(util::system_look().polish);
+    // Windows decides until the settings are read; the questions of the installer come without that.
+    let chosen = if matches!(first, "--install" | "--uninstall") { Config::load(&app::file("config.toml")).general.language } else { Lang::Auto };
+    smooth_core::i18n::speak(app::tongue(chosen, util::system_look().tongue));
     match first {
         "" | "--try" => run(first == "--try"),
         "--render" => {
@@ -77,6 +82,7 @@ fn main() {
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
         "--claude-statusline" => install::claude_line(),
+        smooth_core::claude::FLAG => install::claude_hook(),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
         other => {

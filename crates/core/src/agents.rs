@@ -21,7 +21,7 @@ pub struct Row {
     pub background: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Phase {
     /// Stopped by the user, or never started.
     Idle,

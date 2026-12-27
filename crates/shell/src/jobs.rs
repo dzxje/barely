@@ -1,10 +1,12 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
+use crate::state::{Linked, Trouble};
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
+use smooth_core::quota;
 use smooth_core::removal::Remove;
 use smooth_core::stash::{is_shot, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
@@ -28,6 +30,10 @@ pub enum Msg {
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
     Net(os::net::Net),
+    Cast(os::cast::Cast),
+    Pair(os::pair::Pairing),
+    /// The accessibility aids, and whether switching one has worked, if that was asked for.
+    Aids(Vec<(os::access::Aid, bool)>, Option<bool>),
     Screens(Vec<os::power::Screen>),
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
@@ -43,6 +49,8 @@ pub enum Msg {
     /// The id and the name of an app that is gone, or what went wrong.
     Uninstalled(String, String, Result<(), String>),
     Apps(Vec<os::apps::App>),
+    /// The app files were let go on, and the files it could not be given.
+    Unopened(String, Vec<String>),
     /// Installed apps changed on this computer.
     AppsChanged,
     /// What is pinned to the Windows taskbar.
@@ -52,7 +60,8 @@ pub enum Msg {
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
-    Events(Vec<Event>),
+    /// What is in the linked calendars, how each of them is, and which round of asking that was.
+    Events(Vec<Event>, Vec<Linked>, u64),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
@@ -199,12 +208,31 @@ pub fn stats(link: &Link) -> Sender<Option<bool>> {
     let link = link.clone();
     thread("stats", move || {
         let mut s = os::stats::Sampler::default();
+        let mut last: Option<std::time::Instant> = None;
         while let Ok(mut top) = rx.recv() {
+            // Everything is measured since the last look: right after it the numbers would mean nothing.
+            if let Some(t) = last {
+                std::thread::sleep(std::time::Duration::from_millis(400).saturating_sub(t.elapsed()));
+            }
             while let Ok(t) = rx.try_recv() {
                 top = t;
             }
             let now = s.sample();
+            last = Some(std::time::Instant::now());
             link.send(Msg::Stats(now, top.map(|m| s.top(6, m))));
+        }
+    });
+    tx
+}
+
+/// Switches an accessibility aid, or only looks how they are.
+pub fn aids(link: &Link) -> Sender<Option<(os::access::Aid, bool)>> {
+    let (tx, rx) = channel::<Option<(os::access::Aid, bool)>>();
+    let link = link.clone();
+    thread("aids", move || {
+        while let Ok(asked) = rx.recv() {
+            let done = asked.map(|(a, on)| os::access::switch(a, on));
+            link.send(Msg::Aids(os::access::look(), done));
         }
     });
     tx
@@ -306,33 +334,181 @@ pub fn weather(link: &Link, t: &Town) {
     thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
 }
 pub fn towns(link: &Link, name: &str) {
-    let lang = if smooth_core::i18n::polish() { "pl" } else { "en" };
+    let lang = smooth_core::i18n::code();
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
     let link = link.clone();
     thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
 }
-/// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
-pub fn calendars(link: &Link, urls: Vec<String>) {
+static ROUND: AtomicU64 = AtomicU64::new(0);
+/// Whether nobody has asked for the calendars again since that round.
+pub fn latest(round: u64) -> bool {
+    ROUND.load(SeqCst) == round
+}
+/// The token of Notion, locked up.
+pub fn notion_file() -> PathBuf {
+    data_dir().join("notion.key")
+}
+/// What the events of a calendar are marked with. An address may be a secret, so it is not told.
+pub fn mark(key: &str) -> String {
+    if key.starts_with("notion:") {
+        key.into()
+    } else {
+        format!("{:016x}", hash(key))
+    }
+}
+fn copies() -> PathBuf {
+    data_dir().join("calendars")
+}
+/// Copies of calendars are lying about.
+pub fn leftovers() -> bool {
+    std::fs::read_dir(copies()).is_ok_and(|mut d| d.next().is_some())
+}
+/// No calendar is larger. One that is cut off would look complete.
+const MOST: usize = 64 << 20;
+/// Calendars from two months ago to next year; one that cannot be fetched keeps its last copy. `hidden`: databases of Notion.
+pub fn calendars(link: &Link, urls: Vec<String>, hidden: Vec<String>) {
     let link = link.clone();
+    let round = ROUND.fetch_add(1, SeqCst) + 1;
     thread("calendars", move || {
         let today = Date::of(os::util::local_now());
-        let dir = data_dir().join("calendars");
+        let days = (today.add(-60), today.add(370));
+        let dir = copies();
         let _ = std::fs::create_dir_all(&dir);
-        let mut all = vec![];
+        let (mut all, mut linked, mut copies) = (vec![], vec![], vec![]);
         for u in &urls {
             let copy = dir.join(format!("{:016x}.ics", hash(u)));
-            let text = match os::web::get(u) {
-                Ok(t) if t.contains("BEGIN:VCALENDAR") => {
-                    let _ = smooth_core::store::write_atomic(&copy, t.as_bytes());
-                    t
-                }
-                _ => std::fs::read_to_string(&copy).unwrap_or_default(),
+            let (text, trouble) = match os::web::fetch(u, MOST, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned()) {
+                Ok(t) if t.contains("BEGIN:VCALENDAR") && t.contains("END:VCALENDAR") => (Some(t), None),
+                Ok(t) if t.contains("BEGIN:VCALENDAR") => (None, Some(Trouble::Away)),
+                Ok(_) => (None, Some(Trouble::Strange)),
+                Err(e) if os::web::missing(&e) || os::web::refused(&e) => (None, Some(Trouble::Gone)),
+                Err(_) => (None, Some(Trouble::Away)),
             };
-            all.extend(ics::events(&text, today.add(-60), today.add(370), &to_local));
+            if !latest(round) {
+                return;
+            }
+            if let Some(t) = &text {
+                let _ = smooth_core::store::write_atomic(&copy, t.as_bytes());
+            }
+            let text = text.or_else(|| std::fs::read_to_string(&copy).ok()).unwrap_or_default();
+            let mut v = ics::events(&text, days.0, days.1, &to_local);
+            v.iter_mut().for_each(|e| e.from = mark(u));
+            linked.push(Linked { key: u.clone(), name: ics::name(&text).unwrap_or_default(), count: v.len(), trouble, at: os::util::local_now() });
+            all.extend(v);
+            copies.push(copy);
+        }
+        if notion_file().exists() {
+            let Some((v, l)) = notion(&dir, days, &hidden, round, &mut copies) else { return };
+            all.extend(v);
+            linked.extend(l);
+        }
+        // Copies of calendars that are no longer linked are nobody's business any more.
+        for f in std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|f| !copies.contains(&f.path())) {
+            if latest(round) {
+                let _ = std::fs::remove_file(f.path());
+            }
         }
         all.sort_by_key(|e| e.start);
-        link.send(Msg::Events(all));
+        link.send(Msg::Events(all, linked, round));
     });
+}
+/// How many databases are read, and how many hundreds of pages of each.
+const DATABASES: usize = 40;
+const HUNDREDS: usize = 10;
+
+/// What the token of Notion may read. `None`: somebody has asked again, so nobody is waiting for this.
+fn notion(dir: &std::path::Path, (from, to): (Date, Date), hidden: &[String], round: u64, copies: &mut Vec<PathBuf>) -> Option<(Vec<Event>, Vec<Linked>)> {
+    use smooth_core::notion::{self, Source};
+    let now = os::util::local_now();
+    let whole = |count, trouble| Linked { key: "notion".into(), name: "Notion".into(), count, trouble, at: now };
+    let token = std::fs::read(notion_file()).ok().and_then(|b| os::util::unseal(&b)).and_then(|b| String::from_utf8(b).ok());
+    // Locked up by another user or on another computer.
+    let Some(token) = token.as_deref().and_then(notion::token) else { return Some((vec![], vec![whole(0, Some(Trouble::Refused))])) };
+    let headers = format!("Authorization: Bearer {token}\r\nNotion-Version: {}\r\nContent-Type: application/json\r\n", notion::VERSION);
+    let ask = |path: &str, body: &str| {
+        let mut wait = 1;
+        loop {
+            match os::web::ask(&format!("{}{path}", notion::HOST), &headers, body) {
+                Err(e) if os::web::hurried(&e) && wait <= 4 && latest(round) => std::thread::sleep(Duration::from_secs(wait)),
+                r => return r,
+            }
+            wait *= 2;
+        }
+    };
+    let trouble = |e: &windows::core::Error| if os::web::refused(e) { Trouble::Refused } else { Trouble::Away };
+    let (list, mut wrong) = (dir.join("notion.json"), None);
+    let (mut sources, mut cursor): (Vec<Source>, _) = (vec![], None);
+    for _ in 0..HUNDREDS {
+        match ask("search", &notion::search(cursor.as_deref())) {
+            Ok(t) => match notion::sources(&t) {
+                Some((v, next)) => {
+                    sources.extend(v);
+                    cursor = next;
+                }
+                None => wrong = Some(Trouble::Away),
+            },
+            Err(e) => wrong = Some(trouble(&e)),
+        }
+        if !latest(round) {
+            return None;
+        }
+        if cursor.is_none() || wrong.is_some() || sources.len() >= DATABASES {
+            break;
+        }
+    }
+    copies.push(list.clone());
+    match wrong {
+        // Who may no longer read it should not go on seeing it.
+        Some(Trouble::Refused) => return Some((vec![], vec![whole(0, wrong)])),
+        Some(_) => sources = smooth_core::store::load::<Vec<(String, String, String)>>(&list).into_iter().map(|(id, name, date)| Source { id, name, date }).collect(),
+        None => {
+            sources.truncate(DATABASES);
+            let kept: Vec<_> = sources.iter().map(|s| (&s.id, &s.name, &s.date)).collect();
+            let _ = smooth_core::store::save(&list, &kept);
+        }
+    }
+    let mut linked = vec![whole(sources.len(), wrong.or(sources.is_empty().then_some(Trouble::Nothing)))];
+    let mut all = vec![];
+    for s in &sources {
+        let key = format!("notion:{}", s.id);
+        if hidden.contains(&s.id) {
+            linked.push(Linked { key, name: s.name.clone(), at: now, ..Default::default() });
+            continue;
+        }
+        let copy = dir.join(format!("notion-{}.json", s.id));
+        // Without an answer to the first question there is no point in asking the next.
+        let (mut v, mut cursor, mut trouble_here) = (vec![], None, wrong);
+        for _ in 0..HUNDREDS {
+            if trouble_here.is_some() {
+                break;
+            }
+            match ask(&format!("data_sources/{}/query", s.id), &notion::query(s, from, to, cursor.as_deref())).map(|t| notion::events(&t, s, &to_local, &os::util::zone_to_utc)) {
+                Ok(Some((more, next))) => {
+                    v.extend(more.into_iter().filter(|e| e.end.max(e.start + 1) > from.at(0)));
+                    cursor = next;
+                }
+                Ok(None) => trouble_here = Some(Trouble::Away),
+                Err(e) if os::web::missing(&e) => trouble_here = Some(Trouble::Gone),
+                Err(e) => trouble_here = Some(trouble(&e)),
+            }
+            if !latest(round) {
+                return None;
+            }
+            if cursor.is_none() {
+                break;
+            }
+        }
+        match trouble_here {
+            None => drop(smooth_core::store::save(&copy, &v)),
+            Some(Trouble::Away) => v = smooth_core::store::load(&copy),
+            Some(_) => v.clear(),
+        }
+        copies.push(copy);
+        v.iter_mut().for_each(|e| e.from = mark(&key));
+        linked.push(Linked { key, name: s.name.clone(), count: v.len(), trouble: trouble_here, at: now });
+        all.extend(v);
+    }
+    Some((all, linked))
 }
 fn hash(s: &str) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
@@ -362,6 +538,10 @@ fn age(p: &std::path::Path) -> Option<i64> {
 pub struct Found {
     /// Accounts T3 Code knows; `None` when it is not on this PC.
     pub t3: Option<usize>,
+    /// Whether Claude Code gave an answer, once it was asked; `None` when it is not on this PC.
+    pub claude: Option<Option<bool>>,
+    /// Accounts Antigravity told us about; `None` when it is not on this PC.
+    pub antigravity: Option<usize>,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
 }
@@ -380,12 +560,138 @@ pub fn agents(link: &Link) {
         link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
     });
 }
+static LIMITS: AtomicU64 = AtomicU64::new(0);
+/// The command line program of Antigravity.
+fn agy() -> Option<PathBuf> {
+    let on_path = std::env::var_os("PATH").into_iter().flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>());
+    let winget = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\WinGet");
+    let packages = std::fs::read_dir(winget.join("Packages")).into_iter().flatten().flatten();
+    let packages = packages.filter(|e| e.file_name().to_string_lossy().starts_with("Google.AntigravityCLI")).map(|e| e.path());
+    on_path.chain([winget.join("Links")]).chain(packages).map(|d| d.join("agy.exe")).find(|p| p.is_file())
+}
+/// Claude Code: on its own, or the one its desktop app brings along, where every version has a folder.
+fn claude() -> Option<PathBuf> {
+    let var = |v: &str| std::env::var_os(v).map(PathBuf::from);
+    let inside = |p: PathBuf| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path());
+    let alone = std::env::var_os("PATH").into_iter().flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).chain(var("USERPROFILE").map(|p| p.join(r".local\bin")));
+    let app = var("LOCALAPPDATA").into_iter().flat_map(|p| inside(p.join("Claude-Data"))).chain(var("APPDATA").map(|p| p.join("Claude")));
+    let versions = app.flat_map(|p| inside(p.join("claude-code"))).flat_map(|v| std::iter::once(v.clone()).chain(inside(v)));
+    let brought = versions.map(|d| d.join("claude.exe")).filter_map(|f| Some((age(&f)?, f))).max().map(|f| f.1);
+    alone.map(|d| d.join("claude.exe")).find(|p| p.is_file()).or(brought)
+}
+/// What Claude Code answers to `/usage`. It signs in by itself, so the account stays its own business,
+/// and it answers without a model, which costs nothing.
+fn ask_claude(exe: &std::path::Path) -> Vec<Plan> {
+    /// Not to be asked again, or not for a while.
+    static REST: Mutex<Option<(PathBuf, Option<Instant>)>> = Mutex::new(None);
+    let mut rest = REST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if rest.as_ref().is_some_and(|(p, until)| p == exe && until.is_none_or(|t| Instant::now() < t)) {
+        return vec![];
+    }
+    let mut c = std::process::Command::new(exe);
+    // Nothing of the user's own: no hooks, no servers, no record of a conversation.
+    c.args(["-p", "/usage", "--output-format", "json", "--model", "haiku", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", ""]);
+    // Started from one of its own terminals it would take itself for a part of that session.
+    for (k, _) in std::env::vars_os() {
+        let name = k.to_string_lossy().to_uppercase();
+        if (name.starts_with("CLAUDE") || name.starts_with("ANTHROPIC")) && name != "CLAUDE_CONFIG_DIR" {
+            c.env_remove(&k);
+        }
+    }
+    c.env("TZ", "UTC").current_dir(os::util::data_dir());
+    match os::util::output_of(&mut c, Duration::from_secs(20)).map(|t| quota::claude_usage(&t.0, os::util::now())) {
+        Some(quota::Answer::Plan(p)) => vec![p],
+        Some(quota::Answer::Costly) => {
+            *rest = Some((exe.into(), None));
+            vec![]
+        }
+        Some(quota::Answer::Nothing) => vec![],
+        // Silence may mean that it is thinking, which is not free.
+        None => {
+            *rest = Some((exe.into(), Some(Instant::now() + Duration::from_secs(900))));
+            vec![]
+        }
+    }
+}
+/// The last answer of a program: when, whether it was one, and the plans.
+type Kept = Mutex<Option<(Instant, bool, Vec<Plan>)>>;
+/// Asking takes seconds and goes over the network, so not more often than `older`.
+fn asked(kept: &Kept, older: Duration, ask: impl FnOnce() -> Vec<Plan>) -> Vec<Plan> {
+    // While one asks, the others wait for the same answer.
+    let mut kept = kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let old = match kept.as_ref() {
+        // After a failure it is worth trying again sooner.
+        Some((at, well, plans)) if at.elapsed() < if *well { older } else { older.min(Duration::from_secs(290)) } => return plans.clone(),
+        k => k.map(|k| k.2.clone()).unwrap_or_default(),
+    };
+    let new = ask();
+    // Offline or signed out: the numbers from before, which say how old they are.
+    let well = !new.is_empty();
+    let plans = if well { new } else { old };
+    *kept = Some((Instant::now(), well, plans.clone()));
+    plans
+}
+/// When Claude Code has run into a limit lately. The desktop app writes that down too, though never how much is left.
+fn claude_hits() -> Vec<quota::Hit> {
+    use std::io::{Read, Seek, SeekFrom};
+    static KEPT: Mutex<Vec<(PathBuf, i64, Vec<quota::Hit>)>> = Mutex::new(vec![]);
+    let Some(home) = std::env::var_os("USERPROFILE") else { return vec![] };
+    let root = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(home).join(".claude")).join("projects");
+    let inside = |p: PathBuf| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path());
+    // No limit lasts longer than a week.
+    let since = os::util::now() - 7 * date::DAY;
+    let mut files: Vec<_> = inside(root).flat_map(inside).filter(|f| f.extension().is_some_and(|e| e == "jsonl")).filter_map(|f| Some((age(&f)?, f))).filter(|f| f.0 > since).collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    files.truncate(40);
+    let mut kept = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    kept.retain(|k| files.iter().any(|f| f.1 == k.0 && f.0 == k.1));
+    for (at, f) in files {
+        if kept.iter().any(|k| k.0 == f) {
+            continue;
+        }
+        // Whoever ran into a limit stops there, so it is near the end.
+        let end = || {
+            let mut f = std::fs::File::open(&f).ok()?;
+            let len = f.metadata().ok()?.len();
+            f.seek(SeekFrom::Start(len.saturating_sub(512 << 10))).ok()?;
+            let mut b = vec![];
+            f.read_to_end(&mut b).ok()?;
+            Some(quota::hits(&String::from_utf8_lossy(&b)))
+        };
+        let hits = end().unwrap_or_default();
+        kept.push((f, at, hits));
+    }
+    kept.iter().flat_map(|k| k.2.iter().copied()).collect()
+}
 /// Reads the limits the tools left on this computer, and whatever else the settings name.
-pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
+/// `looking`: somebody has the panel open. `None`: nobody sees them at all.
+pub fn limits(link: &Link, cfg: &smooth_core::config::Ai, looking: Option<bool>) {
     let (link, cfg) = (link.clone(), cfg.clone());
+    let turn = LIMITS.fetch_add(1, SeqCst) + 1;
     thread("limits", move || {
+        // Somewhat less than the pace of `Tick::Limits`, or every other turn would come too early.
+        let older = Duration::from_secs(match looking {
+            Some(true) => 50,
+            Some(false) => 290,
+            None => 3590,
+        });
+        let (cc, agy) = (claude(), agy());
+        static CLAUDE: Kept = Mutex::new(None);
+        static ANTIGRAVITY: Kept = Mutex::new(None);
+        // Both take seconds, so side by side.
+        let (told, google) = std::thread::scope(|s| {
+            let told = s.spawn(|| cc.as_deref().filter(|_| cfg.claude).map(|e| asked(&CLAUDE, older, || ask_claude(e))).unwrap_or_default());
+            let google = agy
+                .as_deref()
+                .filter(|_| cfg.antigravity)
+                .map(|e| asked(&ANTIGRAVITY, older, || os::util::output(e, &["usage", "--json"], Duration::from_secs(20)).map(|t| quota::antigravity(&t, os::util::now())).unwrap_or_default()));
+            (told.join().unwrap_or_default(), google.unwrap_or_default())
+        });
         let f = claude_file();
-        let mut all: Vec<Plan> = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)).into_iter().collect();
+        let line = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?));
+        let claude = cc.map(|_| cfg.claude.then_some(!told.is_empty()));
+        let newest = told.into_iter().chain(line).reduce(usage::join);
+        let mut all: Vec<Plan> = quota::with_hits(newest, &claude_hits(), os::util::now()).into_iter().collect();
         if cfg.codex {
             all.extend(codex());
         }
@@ -394,7 +700,8 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         // It reads all accounts together, so one that stayed behind was removed there.
         let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
         t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { t3: files.map(|_| t3.len()), own: vec![] };
+        let mut found = Found { t3: files.map(|_| t3.len()), claude, antigravity: agy.map(|_| google.len()), own: vec![] };
+        all.extend(google);
         if cfg.t3 {
             all.extend(t3);
         }
@@ -414,7 +721,10 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
             "codex" => 1,
             _ => 2 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
         });
-        link.send(Msg::Limits(all, found));
+        // Whoever was asked later has the newer numbers.
+        if LIMITS.load(SeqCst) == turn {
+            link.send(Msg::Limits(all, found));
+        }
     });
 }
 /// A page, asked for at most every five minutes.
@@ -479,4 +789,18 @@ pub fn choose_icon(link: &Link, id: String) {
             link.send(Msg::ChosenIcon(id, p));
         }
     });
+}
+
+#[cfg(test)]
+mod asking {
+    use super::os;
+    /// Needs Claude Code, signed in, and the network: `cargo test -- --ignored asks_claude`.
+    #[test]
+    #[ignore]
+    fn asks_claude_for_real() {
+        let exe = super::claude().expect("no Claude Code here");
+        let plans = super::ask_claude(&exe);
+        println!("{} {plans:?}", exe.display());
+        assert!(plans[0].windows.len() >= 2 && plans[0].windows.iter().all(|w| w.resets_at > os::util::now()));
+    }
 }

@@ -1,17 +1,19 @@
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
-use crate::overlay::{grows_from, panel_owner, Slot};
+use crate::overlay::{floats, grows_from, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform as os;
+use smooth_platform::{apps, audio, cast, clipboard, media, net, notify, pair, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 
 /// Where an action was started.
@@ -30,8 +32,12 @@ impl App {
         if at.slot == Slot::Menu {
             self.close_menu();
         }
+        if !matches!(a, Act::Record(_)) {
+            self.stop_recording();
+        }
         match a {
             Act::None | Act::Slide(_) => {}
+            Act::Record(d) => self.record(d),
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
@@ -49,11 +55,15 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    // Belongs over the button that was clicked, not over the middle of the apps.
+                    let part = matches!(w, What::Widget(Island::Apps));
+                    let from = (floats(&self.st, &w) || part).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
             Act::Close => self.close(true),
+            Act::Tuck => self.tuck(true),
+            Act::Shut => self.shut(true),
 
             Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
@@ -225,10 +235,18 @@ impl App {
 
             Act::Day(d) => {
                 self.st.day = d;
+                self.st.agenda_from = 0;
                 self.dirty |= topic::VIEW;
             }
             Act::Month => {
                 self.st.month ^= true;
+                self.dirty |= topic::VIEW;
+            }
+            Act::AgendaMore => {
+                let n = self.st.agenda(self.st.day).len();
+                let step = self.screen(at.monitor).map_or(4, |s| crate::views::home::agenda_rows(&self.st, s.ctx));
+                let next = self.st.agenda_from + step;
+                self.st.agenda_from = if next < n { next } else { 0 };
                 self.dirty |= topic::VIEW;
             }
             Act::EventDelete(i) => {
@@ -239,6 +257,32 @@ impl App {
             }
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
+            Act::CalendarAdd(a) => {
+                self.st.toast = None;
+                self.dirty |= topic::PILL | topic::NOTES;
+                if self.link_calendar(&a) {
+                    self.open(What::Settings(Page::Calendars), Some(at.monitor), None);
+                }
+            }
+            Act::TopBy(memory) => {
+                self.st.top_memory = memory;
+                // What is there already can be sorted at once; the rest follows with the next look.
+                self.st.top.sort_by(|a, b| if memory { b.memory.cmp(&a.memory) } else { b.cpu.total_cmp(&a.cpu) });
+                self.dirty |= topic::STATS;
+                self.later(Tick::Stats, 0);
+            }
+            Act::CalendarsNow => {
+                self.st.linked.clear();
+                self.dirty |= topic::VIEW;
+                self.later(Tick::Calendars, 0);
+            }
+            Act::NotionForget => {
+                let _ = std::fs::remove_file(jobs::notion_file());
+                self.st.notion = false;
+                self.st.events.retain(|e| !e.from.starts_with("notion:"));
+                self.dirty |= topic::VIEW | topic::AGENDA;
+                self.later(Tick::Calendars, 0);
+            }
             Act::Result(i) => {
                 if let Some(h) = self.st.results.get(i).cloned() {
                     self.act(h.act, at);
@@ -262,6 +306,56 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::WifiPower(on));
                 self.dirty |= topic::NET;
             }
+            Act::CastTo(id) => drop(self.to.cast.send(cast::Cmd::Join(id))),
+            Act::CastStop => drop(self.to.cast.send(cast::Cmd::Leave)),
+            Act::PairWith(id) => drop(self.to.pair.send(pair::Cmd::Pair(id))),
+            Act::PairAnswer(yes) => drop(self.to.pair.send(pair::Cmd::Answer(yes))),
+            Act::PairStop => drop(self.to.pair.send(pair::Cmd::Cancel)),
+            Act::NightLight(on) => {
+                if os::night::switch(on) {
+                    if let Some(n) = &mut self.st.night {
+                        n.on = on;
+                    }
+                } else {
+                    self.say(tr("That did not work"), "");
+                    self.st.night = os::night::read();
+                }
+                self.dirty |= topic::VIEW;
+            }
+            Act::Awake(how) => self.keep_awake(how),
+            Act::MicMute(on) => {
+                self.st.sound.mic = self.st.sound.mic.map(|_| on);
+                let _ = self.to.audio.send(audio::Cmd::MicMute(on));
+                self.dirty |= topic::SOUND;
+            }
+            Act::Aid(a, on) => {
+                // Some take a second. Until the answer is here, what was asked for is shown.
+                if let Some(x) = self.st.aids.iter_mut().find(|x| x.0 == a) {
+                    x.1 = on;
+                }
+                self.aiding += 1;
+                let _ = self.to.aids.send(Some((a, on)));
+                self.dirty |= topic::VIEW;
+            }
+            Act::HabitsFor(plugged) => {
+                self.st.habits = Habits::read(plugged);
+                self.dirty |= topic::POWER;
+            }
+            Act::Habit(h, up) => {
+                use os::idle::{read, step, write, Habit};
+                let plugged = self.st.habits.plugged;
+                let new = read(h, plugged).map(|v| match h {
+                    Habit::Lid => os::idle::lid(v, up),
+                    _ => step(v, up),
+                });
+                if !new.is_some_and(|v| write(h, plugged, v)) {
+                    self.say(tr("That did not work"), "");
+                }
+                self.st.habits = Habits::read(plugged);
+                self.dirty |= topic::POWER;
+            }
+            Act::SpreadKeep => drop(self.to.cast.send(cast::Cmd::Keep)),
+            Act::Spread(s) => drop(self.to.cast.send(cast::Cmd::Spread(s))),
             Act::Bluetooth(on) => {
                 self.st.net.bluetooth = Some(on);
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));
@@ -280,6 +374,9 @@ impl App {
             }
             Act::Disconnect => {
                 let _ = self.to.net.send(net::Cmd::Disconnect);
+            }
+            Act::Device(name, on) => {
+                let _ = self.to.net.send(net::Cmd::Device(name, on));
             }
             Act::Output(id) => {
                 self.st.sound.device.clone_from(&id);
@@ -304,12 +401,16 @@ impl App {
                 self.dirty |= topic::SOUND;
             }
             Act::Mode(m) => {
-                power::set_mode(m);
+                if !power::set_mode(m) {
+                    self.say(tr("That did not work"), "");
+                }
                 self.st.mode = power::mode();
                 self.dirty |= topic::POWER;
             }
             Act::Plan(id) => {
-                power::set_plan(id);
+                if !power::set_plan(id) {
+                    self.say(tr("That did not work"), "");
+                }
                 self.st.plans = power::plans();
                 self.st.mode = power::mode();
                 self.dirty |= topic::POWER;
@@ -335,6 +436,7 @@ impl App {
             Act::Url(u) => {
                 self.expect();
                 self.close(false);
+                self.make_way(at.slot);
                 let shot = u.starts_with("ms-screenclip:");
                 util::thread("open", move || {
                     if shot {
@@ -347,6 +449,7 @@ impl App {
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);
+                self.make_way(at.slot);
                 util::thread("open", move || util::reveal(&p));
             }
             Act::Copy(t) => {
@@ -404,7 +507,7 @@ impl App {
         }
     }
 
-    fn windows_of(&self, id: &str, monitor: isize) -> Vec<isize> {
+    pub fn windows_of(&self, id: &str, monitor: isize) -> Vec<isize> {
         self.st.windows_on(id, monitor).iter().map(|w| w.hwnd).collect()
     }
     /// A click on an app: start it, bring it forward, put it away, or go to its next window.
@@ -525,6 +628,7 @@ impl App {
                         self.events_changed();
                         if f == Field::Todo {
                             self.st.day = day;
+                            self.st.agenda_from = 0;
                         }
                     }
                 }
@@ -553,18 +657,29 @@ impl App {
                 }
             }
             Field::Calendar => {
-                let url = text.replacen("webcal://", "https://", 1);
-                if url.starts_with("http://") {
-                    self.say(tr("Only addresses that start with https:// work"), "");
-                } else if url.starts_with("https://") {
+                if self.link_calendar(&text) {
                     clear(self);
                     self.set_field(None);
-                    self.set(|c| {
-                        if !c.feeds.calendars.contains(&url) {
-                            c.feeds.calendars.push(url)
-                        }
-                    });
                 }
+            }
+            Field::Notion => {
+                let Some(token) = smooth_core::notion::token(&text).map(String::from) else {
+                    if !text.is_empty() {
+                        self.say(tr("That is not a token of Notion"), tr("It is long and starts with ntn_"));
+                    }
+                    return;
+                };
+                let kept = util::seal(token.as_bytes()).is_some_and(|b| smooth_core::store::write_atomic(&jobs::notion_file(), &b).is_ok());
+                if !kept {
+                    return self.say(tr("That did not work"), "");
+                }
+                self.set_field(None);
+                self.forget_password();
+                self.forget_copied(|t| t.trim() == token);
+                self.st.linked.retain(|l| !l.key.starts_with("notion"));
+                self.st.notion = true;
+                self.dirty |= topic::VIEW;
+                self.later(Tick::Calendars, 0);
             }
             Field::Limits => {
                 // Explorer copies paths in quotes.
@@ -584,6 +699,35 @@ impl App {
                 }
             }
             Field::Name | Field::Font | Field::Github => self.set_field(None),
+        }
+    }
+    /// Link the calendar somebody has pasted, or say why that cannot be.
+    fn link_calendar(&mut self, text: &str) -> bool {
+        use smooth_core::ics::Address;
+        match smooth_core::ics::address(text) {
+            Address::Good(a) => {
+                self.set(|c| {
+                    if !c.feeds.calendars.contains(&a) {
+                        c.feeds.calendars.push(a.clone())
+                    }
+                });
+                // Whoever knows a private address can read the calendar.
+                self.forget_copied(|t| smooth_core::ics::address(t) == Address::Good(a.clone()));
+                return true;
+            }
+            Address::Page => self.say(tr("That is the page of a calendar, not its address"), tr("The right one mostly ends with .ics")),
+            Address::Plain => self.say(tr("Only addresses that start with https:// work"), ""),
+            Address::Nothing if text.is_empty() => {}
+            Address::Nothing => self.say(tr("That is not the address of a calendar"), tr("The right one mostly ends with .ics")),
+        }
+        false
+    }
+    /// A secret that has done its job does not stay in the list of what was copied.
+    fn forget_copied(&mut self, secret: impl Fn(&str) -> bool) {
+        let same = |k: &StashKind| matches!(k, StashKind::Text(t) if secret(t));
+        for id in self.st.stash.items.iter().filter(|i| same(&i.kind)).map(|i| i.id).collect::<Vec<_>>() {
+            let gone = self.st.stash.remove(id);
+            self.forget_pictures(gone);
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -609,9 +753,12 @@ impl App {
         let Some((c, x, y, taken)) = p else { return };
         let hex = c.hex();
         if taken {
-            self.copy(&hex);
             self.keep(StashKind::Text(hex.clone()));
-            self.say(tr("Copied"), &hex);
+            if self.copy(&hex) {
+                self.say(tr("Copied"), &hex);
+            } else {
+                self.say(tr("That did not work"), "");
+            }
         } else {
             self.cursor_tip(hex, x, y);
         }

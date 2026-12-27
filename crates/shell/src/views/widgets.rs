@@ -20,6 +20,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
         What::Weather => (400.0, 376.0),
+        What::System => (400.0, fit(st.stats.disks.len(), max).2),
         What::Windows(id) => {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let cols = n.min(4) as f32;
@@ -30,7 +31,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
-            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
+            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() && !silent(st) { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
@@ -57,6 +58,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let i = match w {
         What::Weather => return weather(ui, a),
+        What::System => return system(ui, a),
         What::Windows(id) => return app_windows(ui, id),
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
@@ -177,12 +179,7 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
 /// Small loads with a digit after the point, or everything would be 0%.
 fn share(v: f32) -> String {
     let p = v * 100.0;
-    let s = if p < 9.95 { format!("{p:.1}%") } else { format!("{p:.0}%") };
-    if smooth_core::i18n::polish() {
-        s.replace('.', ",")
-    } else {
-        s
-    }
+    smooth_core::i18n::decimal(if p < 9.95 { format!("{p:.1}%") } else { format!("{p:.0}%") })
 }
 fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
     let (st, c) = (ui.st, ui.c);
@@ -193,6 +190,95 @@ fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
         ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(26.0).center(24.0, 24.0));
         r.cut_left(10.0);
         ui.right(&if memory { bytes(p.memory) } else { share(p.cpu) }, r.cut_right(74.0), 12.5, 600, c.text);
+        ui.text(&st.app_name(&p.exe), r, 13.0, 400, c.text);
+    }
+}
+
+const CARD: f32 = 74.0;
+const DISK: f32 = 46.0;
+const ROW: f32 = 34.0;
+/// More disks than that are for the page of Windows.
+const DISKS: usize = 4;
+
+/// How many of the disks and how many programs there is room for, and how high that is. The disks come first.
+fn fit(disks: usize, max: f32) -> (usize, usize, f32) {
+    const HEAD: f32 = 40.0;
+    let fixed = PAD * 2.0 + 30.0 + 2.0 * (CARD + 8.0) + 12.0 + 8.0 + 8.0 + 36.0;
+    let shown = (((max - fixed) / DISK).max(1.0) as usize).min(DISKS).min(disks.max(1));
+    let high = fixed + shown as f32 * DISK;
+    match (((max - high - HEAD) / ROW).max(0.0) as usize).min(5) {
+        0 => (shown, 0, high),
+        n => (shown, n, high + HEAD + n as f32 * ROW),
+    }
+}
+/// Processor, memory and disks at one glance, and which programs are behind it.
+fn system(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let s = &st.stats;
+    let (disks, programs, _) = fit(s.disks.len(), ui.ctx.h - 90.0);
+    title(ui, &mut a, tr("System"), "");
+
+    let r = a.cut_top(CARD);
+    a.cut_top(8.0);
+    ui.card(r);
+    let mut q = r.inset(14.0, 11.0);
+    let left = q.cut_left(118.0);
+    ui.text(tr("Processor"), rect(left.x, left.y, left.w, 18.0), 12.5, 400, c.dim);
+    ui.text(&percent(s.cpu), rect(left.x, left.y + 20.0, left.w, 32.0), 24.0, 600, c.text);
+    let mut h: Vec<f32> = st.cpu.iter().copied().collect();
+    while h.len() < 60 {
+        h.insert(0, 0.0);
+    }
+    ui.p.chart(q, &h, 2.0, load_color(&c, s.cpu), true);
+
+    let bar = |ui: &mut Ui, b: Rect, v: f32| {
+        ui.p.fill(b, b.h / 2.0, load_track(&c, v));
+        ui.p.fill(rect(b.x, b.y, (b.w * v.clamp(0.0, 1.0)).max(b.h), b.h), b.h / 2.0, load_color(&c, v));
+    };
+    let r = a.cut_top(CARD);
+    a.cut_top(8.0);
+    ui.card(r);
+    let mut q = r.inset(14.0, 11.0);
+    let left = q.cut_left(118.0);
+    let v = in_use(st);
+    ui.text(tr("Memory"), rect(left.x, left.y, left.w, 18.0), 12.5, 400, c.dim);
+    ui.text(&percent(v), rect(left.x, left.y + 20.0, left.w, 32.0), 24.0, 600, c.text);
+    ui.right(&format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)), rect(q.x, q.y, q.w, 18.0), 12.5, 400, c.dim);
+    bar(ui, rect(q.x, q.y + 32.0, q.w, 8.0), v);
+
+    let r = a.cut_top(disks as f32 * DISK + 12.0);
+    a.cut_top(8.0);
+    ui.card(r);
+    let mut q = r.inset(6.0, 6.0);
+    for d in s.disks.iter().take(disks) {
+        let row = q.cut_top(DISK);
+        let name = if d.label.is_empty() { format!("{} {}:", tr("Disk"), d.letter) } else { format!("{} ({}:)", d.label, d.letter) };
+        ui.spot(row, &name, 12.0, Act::Url(format!("{}:\\", d.letter)));
+        let q = row.inset(8.0, 6.0);
+        let right = format!("{} {} · {} {}", percent(d.busy), tr("active"), bytes(d.free), tr("free"));
+        let w = ui.p.measure(&right, 12.0, 400) + 4.0;
+        ui.right(&right, rect(q.right() - w, q.y, w, 18.0), 12.0, 400, c.dim);
+        ui.text(&name, rect(q.x, q.y, (q.w - w - 8.0).max(0.0), 18.0), 13.0, 600, c.text);
+        bar(ui, rect(q.x, q.y + 24.0, q.w, 6.0), 1.0 - d.free as f32 / d.total.max(1) as f32);
+    }
+
+    let foot = a.cut_bottom(36.0);
+    a.cut_bottom(8.0);
+    ui.button(foot, None, tr("Task Manager"), Kind::Normal, Act::Url("taskmgr.exe".into()));
+    if programs == 0 {
+        return;
+    }
+    let mut head = a.cut_top(40.0);
+    let pick = head.cut_right(150.0).inset(0.0, 4.0);
+    ui.text(tr("Busiest programs"), head, 12.5, 600, c.dim);
+    ui.segments(pick, &[("CPU".into(), !st.top_memory, Act::TopBy(false)), ("RAM".into(), st.top_memory, Act::TopBy(true))]);
+    for p in st.top.iter().take(programs) {
+        let mut r = a.cut_top(ROW);
+        ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(24.0).center(22.0, 22.0));
+        r.cut_left(10.0);
+        let (cpu, memory) = if st.top_memory { (c.dim, c.text) } else { (c.text, c.dim) };
+        ui.right(&bytes(p.memory), r.cut_right(74.0), 12.5, 600, memory);
+        ui.right(&share(p.cpu), r.cut_right(58.0), 12.5, 600, cpu);
         ui.text(&st.app_name(&p.exe), r, 13.0, 400, c.text);
     }
 }
@@ -279,7 +365,20 @@ fn plan_height(p: &Plan, now: i64) -> f32 {
     26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE + 10.0
 }
 fn plans_height(st: &State) -> f32 {
-    plans(st).map(|p| plan_height(p, utc(st))).sum()
+    plans(st).map(|p| plan_height(p, utc(st))).sum::<f32>() + if silent(st) { SILENT } else { 0.0 }
+}
+const SILENT: f32 = 84.0;
+/// Claude Code is connected but has not said anything: its desktop app never tells how much is used.
+fn silent(st: &State) -> bool {
+    st.claude_ready && !st.accounts.iter().any(|p| p.id == "claude")
+}
+fn silence(ui: &mut Ui, r: Rect) {
+    let c = ui.c;
+    ui.card(r);
+    let q = r.inset(15.0, 11.0);
+    ui.text("Claude", rect(q.x, q.y, q.w, 20.0), 14.0, 600, c.text);
+    ui.text(tr("Its desktop app does not say how much is used."), rect(q.x, q.y + 21.0, q.w, 17.0), 12.0, 400, c.dim);
+    ui.text(tr("It is shown here once a limit is reached."), rect(q.x, q.y + 37.0, q.w, 17.0), 12.0, 400, c.dim);
 }
 
 fn limits(ui: &mut Ui, mut a: Rect) {
@@ -291,7 +390,7 @@ fn limits(ui: &mut Ui, mut a: Rect) {
     title(ui, &mut a, tr("AI limits"), "");
     ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
     a.cut_top(4.0);
-    if plans(st).next().is_none() {
+    if plans(st).next().is_none() && !silent(st) {
         let foot = a.cut_bottom(36.0);
         ui.empty(a, g::BOLT, tr("No numbers yet"), tr("Choose where they should come from"));
         ui.button(foot, None, tr("Choose sources"), Kind::Normal, Act::Open(What::Settings(Page::Ai)));
@@ -355,7 +454,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
     if p.spare > 0 {
         ui.text(
-            &plural(p.spare as u64, "reset left to use", "resets left to use", ["reset do wykorzystania", "resety do wykorzystania", "resetów do wykorzystania"]),
+            &plural(p.spare as u64, "reset left to use", "resets left to use", ["reset do wykorzystania", "resety do wykorzystania", "resetów do wykorzystania"], "lần đặt lại chưa dùng"),
             q.cut_top(LINE),
             12.0,
             400,
@@ -532,6 +631,10 @@ pub fn body(ui: &mut Ui, w: &What) {
             let r = a.cut_top(plan_height(p, utc(st)));
             plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
         }
+        if silent(st) {
+            let r = a.cut_top(SILENT);
+            silence(ui, rect(r.x, r.y, r.w, r.h - 10.0));
+        }
         return;
     }
     if *w != What::Widget(Island::Wallpaper) {
@@ -554,8 +657,20 @@ pub fn body(ui: &mut Ui, w: &What) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_system_panel_fits_every_screen() {
+        for disks in 0..9 {
+            for h in (480..2200).step_by(7) {
+                let max = h as f32 - 90.0;
+                let (shown, programs, high) = fit(disks, max);
+                assert!(high <= max && shown >= 1 && shown <= disks.clamp(1, DISKS) && programs <= 5, "{disks} disks on {h}: {high}");
+            }
+        }
+        assert_eq!((fit(1, 390.0).1, fit(2, 870.0).1), (0, 5));
+    }
+
     fn example() -> State {
-        let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
         st.owner.insert(1, "Player".into());
         st.wins.push(Win { hwnd: 1, title: "Other.exe".into(), aumid: "Player.Id".into(), exe: r"C:\Apps\Player.exe".into(), pid: 1, minimized: false, monitor: 1 });
         for (key, app) in [(1, "Other.exe"), (2, "player.EXE")] {

@@ -35,8 +35,24 @@ fn status(code: u32) -> HRESULT {
     HRESULT(0x8019_0000u32 as i32 | code as i32)
 }
 
+/// The server does not accept who asks.
+pub fn refused(e: &Error) -> bool {
+    e.code() == status(401) || e.code() == status(403)
+}
+/// Too many questions at once.
+pub fn hurried(e: &Error) -> bool {
+    e.code() == status(429)
+}
+/// Send a question with headers of its own, each ending in a line break. Nobody else gets to see them: it is not sent on
+/// to where an answer may point.
+pub fn ask(url: &str, headers: &str, body: &str) -> Result<String> {
+    request(url, Some((headers, body)), LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
 /// Not more than about `limit` bytes. `so_far` hears how many there are.
-pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    request(url, None, limit, so_far)
+}
+fn request(url: &str, post: Option<(&str, &str)>, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         let mut u = URL_COMPONENTS { dwStructSize: size_of::<URL_COMPONENTS>() as u32, dwHostNameLength: u32::MAX, dwUrlPathLength: u32::MAX, ..Default::default() };
@@ -52,8 +68,16 @@ pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<V
         WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 10000)?;
         // No compression: with it, reading fails on some machines, and the documents are small.
         let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
-        let r = Handle::new(WinHttpOpenRequest(c.0, w!("GET"), &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
-        WinHttpSendRequest(r.0, None, None, 0, 0, 0)?;
+        let verb = if post.is_some() { w!("POST") } else { w!("GET") };
+        let r = Handle::new(WinHttpOpenRequest(c.0, verb, &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
+        match post {
+            Some((headers, body)) => {
+                WinHttpSetOption(Some(r.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()))?;
+                let headers: Vec<u16> = headers.encode_utf16().collect();
+                WinHttpSendRequest(r.0, Some(&headers), Some(body.as_ptr() as _), body.len() as u32, body.len() as u32, 0)?;
+            }
+            None => WinHttpSendRequest(r.0, None, None, 0, 0, 0)?,
+        }
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
         let (mut code, mut n) = (0u32, 4u32);
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;

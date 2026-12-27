@@ -15,8 +15,8 @@ const LIST: f32 = 440.0;
 const ROW: f32 = 56.0;
 const HEAD: f32 = 28.0;
 /// Pictures stand next to each other when there is nothing else in the list.
-pub const COLS: usize = 4;
-const CELL: f32 = 138.0;
+pub const COLS: usize = 3;
+const CELL: f32 = 118.0;
 /// How many rows Page Up and Page Down go.
 pub const PAGE: usize = 6;
 
@@ -40,7 +40,7 @@ pub fn draw(ui: &mut Ui) {
 
     let mut foot = a.cut_bottom(20.0);
     a.cut_bottom(12.0);
-    let n = plural(st.clips.len() as u64, "item", "items", ["rzecz", "rzeczy", "rzeczy"]);
+    let n = plural(st.clips.len() as u64, "item", "items", ["rzecz", "rzeczy", "rzeczy"], "mục");
     let w = ui.p.measure(&n, 11.5, 400) + 4.0;
     ui.right(&n, foot.cut_right(w), 11.5, 400, c.faint);
     for (key, what) in [("Enter", tr("Paste")), ("Ctrl + Enter", tr("Only copy")), ("Ctrl + P", tr("Keep")), ("Del", tr("Delete")), ("Esc", tr("Close"))] {
@@ -63,14 +63,11 @@ pub fn draw(ui: &mut Ui) {
         }
         return ui.empty(a, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you"));
     }
-    if grid(st) {
-        ui.out.body = Some((a, st.clips.len().div_ceil(COLS) as f32 * CELL));
-        return;
-    }
     let side = a.cut_right(a.w * 0.42);
     a.cut_right(14.0);
     let pins = pins(st);
-    ui.out.body = Some((a, st.clips.len() as f32 * ROW + if pins > 0 { HEAD * if pins < st.clips.len() { 2.0 } else { 1.0 } } else { 0.0 }));
+    let total = if grid(st) { st.clips.len().div_ceil(COLS) as f32 * CELL } else { st.clips.len() as f32 * ROW + if pins > 0 { HEAD * if pins < st.clips.len() { 2.0 } else { 1.0 } } else { 0.0 } };
+    ui.out.body = Some((a, total));
     if let Some(i) = st.clips.get(st.selected).and_then(|id| st.stash.get(*id)) {
         closer(ui, i, side);
     }
@@ -195,7 +192,7 @@ pub fn about(i: &StashItem) -> String {
         StashKind::Image(_) => i.picture.map_or(String::new(), |p| format!("{} × {}", p.w, p.h)),
         StashKind::Code { from, .. } => format!("{} {from}", tr("Code from")),
         StashKind::Text(t) => match t.chars().filter(|c| !c.is_whitespace()).count() {
-            n if n > 60 && i.link().is_none() => plural(n as u64, "character", "characters", ["znak", "znaki", "znaków"]),
+            n if n > 60 && i.link().is_none() => plural(n as u64, "character", "characters", ["znak", "znaki", "znaków"], "ký tự"),
             _ => String::new(),
         },
         StashKind::Files(f) => f.first().and_then(|f| f.rsplit_once(['\\', '/'])).map(|(dir, _)| base(dir).to_string()).unwrap_or_default(),

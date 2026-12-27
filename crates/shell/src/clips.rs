@@ -52,9 +52,10 @@ pub struct Flight {
     /// It has not been seen yet.
     pub fresh: bool,
 }
-/// How long a screenshot stays after somebody looked at it, and after a drag that came to nothing.
-const LINGER: Duration = Duration::from_millis(2500);
-const AGAIN: Duration = Duration::from_secs(5);
+/// How long a screenshot stays at most, then after somebody looked at it, and after a drag that came to nothing.
+const STAY: Duration = Duration::from_secs(3);
+const LINGER: Duration = Duration::from_millis(1000);
+const AGAIN: Duration = Duration::from_secs(3);
 /// The Snipping Tool tells about its screenshot too.
 const SNIPPING: &str = "Microsoft.ScreenSketch_";
 /// How many large pictures stay in memory while the list is open.
@@ -67,6 +68,17 @@ impl App {
         if let (StashKind::Text(t), Some(code)) = (&c.kind, &self.st.code) {
             if *t == code.digits {
                 return;
+            }
+        }
+        // The address of a calendar is copied to be used somewhere, perhaps here.
+        if let StashKind::Text(t) = &c.kind {
+            let new = smooth_core::ics::surely(t).filter(|a| !self.st.cfg.feeds.calendars.contains(a));
+            if let Some(a) = new.filter(|_| self.shown.window.is_none()) {
+                self.say(tr("Link this calendar?"), tr("Click here and its events appear in the home panel"));
+                if let Some(t) = &mut self.st.toast {
+                    t.to = To::Calendar(a);
+                    t.until += Duration::from_secs(6);
+                }
             }
         }
         if !self.st.cfg.feeds.clipboard {
@@ -314,7 +326,7 @@ impl App {
             self.close(false);
         }
         let away = !self.motion.flight().is_zero();
-        let until = now + Duration::from_secs(self.st.cfg.alerts.seconds as u64) + self.motion.flight();
+        let until = now + STAY.min(Duration::from_secs(self.st.cfg.alerts.seconds as u64)) + self.motion.flight();
         self.st.shot = Some(Shot { id, until, away });
         self.flight = away.then(|| Flight { picture: b, at: self.pointer(), width: 230.0, fresh: true });
         self.dirty |= topic::PILL | topic::NOTES;

@@ -114,18 +114,29 @@ pub fn merge(all: Vec<Plan>) -> Vec<Plan> {
     out
 }
 
-fn num(v: &Value, keys: &[&str]) -> Option<f64> {
+/// Two readings of one account, where the newer may know fewer of its limits.
+pub fn join(a: Plan, b: Plan) -> Plan {
+    let (old, mut new) = if a.seen > b.seen { (b, a) } else { (a, b) };
+    for w in old.windows {
+        if !new.windows.iter().any(|n| n.label == w.label && n.length == w.length) {
+            new.windows.push(w);
+        }
+    }
+    new
+}
+
+pub(crate) fn num(v: &Value, keys: &[&str]) -> Option<f64> {
     keys.iter().find_map(|k| v.get(k)).and_then(|x| x.as_f64().or_else(|| x.as_str()?.parse().ok()))
 }
 /// Whole seconds, within reason: what is read may be anything.
-fn secs(n: f64) -> i64 {
+pub(crate) fn secs(n: f64) -> i64 {
     n.clamp(0.0, 1e11) as i64
 }
 fn length(minutes: Option<f64>) -> i64 {
     secs(minutes.unwrap_or(0.0) * 60.0)
 }
 /// A moment as Unix seconds, or written out: `2026-12-26T17:50:51.000Z`.
-fn moment(v: &Value) -> Option<i64> {
+pub(crate) fn moment(v: &Value) -> Option<i64> {
     if let Some(n) = v.as_f64() {
         // Some count in thousandths.
         return Some(secs(if n > 1e11 { n / 1000.0 } else { n }));
@@ -252,6 +263,16 @@ pub fn own(json: &str, from: &str, seen: i64) -> Vec<Plan> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_newer_reading_keeps_what_only_the_older_knows() {
+        let w = |label: &str, used, length| Window { label: label.into(), used, resets_at: 9, length };
+        let p = |seen, windows| Plan { id: "claude".into(), seen, windows, ..Default::default() };
+        let all = p(5, vec![w("", 10.0, 300), w("", 20.0, 700), w("Sonnet", 30.0, 700)]);
+        let line = p(8, vec![w("", 11.0, 300), w("", 21.0, 700)]);
+        let want = p(8, vec![w("", 11.0, 300), w("", 21.0, 700), w("Sonnet", 30.0, 700)]);
+        assert_eq!(join(all.clone(), line.clone()), want);
+        assert_eq!(join(line, all), want);
+    }
     fn win(used: f32, resets_at: i64, length: i64) -> Window {
         Window { label: String::new(), used, resets_at, length }
     }

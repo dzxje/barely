@@ -5,6 +5,8 @@ use std::fmt;
 
 /// Where releases come from.
 pub const REPO: &str = "fursonek/smooth";
+/// This copy has changes of its own. An update would put the original in its place, so nobody looks for one.
+pub const CHANGED: bool = true;
 /// The file of a release that is the program.
 const FILE: &str = "smooth.exe";
 /// Nothing this program has a reason to be bigger than.

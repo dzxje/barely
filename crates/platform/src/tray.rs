@@ -13,6 +13,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+/// {6DA68F06-00F1-4E6E-8158-7F1FFD4F9DB9} as it lies in memory.
+const MICROPHONE: [u8; 16] = [0x06, 0x8F, 0xA6, 0x6D, 0xF1, 0x00, 0x6E, 0x4E, 0x81, 0x58, 0x7F, 0x1F, 0xFD, 0x4F, 0x9D, 0xB9];
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Icon {
     pub hwnd: isize,
@@ -35,6 +38,10 @@ impl Icon {
     /// Volume, network, battery and notifications, which Windows itself puts there.
     pub fn of_windows(&self) -> bool {
         (0x7820_AE73..=0x7820_AE76).contains(&(self.guid as u32))
+    }
+    /// The one Windows shows while a program records.
+    pub fn of_microphone(&self) -> bool {
+        self.guid == u128::from_le_bytes(MICROPHONE)
     }
 }
 

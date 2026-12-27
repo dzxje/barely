@@ -2,17 +2,18 @@
 
 pub fn fold(c: char) -> char {
     match c.to_lowercase().next().unwrap_or(c) {
-        'ą' | 'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+        'ą' | 'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ả' | 'ạ' | 'ă' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' | 'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' => 'a',
         'ć' | 'ç' | 'č' => 'c',
-        'ę' | 'é' | 'è' | 'ê' | 'ë' | 'ě' => 'e',
-        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'đ' => 'd',
+        'ę' | 'é' | 'è' | 'ê' | 'ë' | 'ě' | 'ẻ' | 'ẽ' | 'ẹ' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => 'e',
+        'í' | 'ì' | 'î' | 'ï' | 'ỉ' | 'ĩ' | 'ị' => 'i',
         'ł' => 'l',
         'ń' | 'ñ' | 'ň' => 'n',
-        'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' => 'o',
+        'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' | 'ỏ' | 'ọ' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ớ' | 'ờ' | 'ở' | 'ỡ' | 'ợ' => 'o',
         'ś' | 'š' | 'ß' => 's',
-        'ú' | 'ù' | 'û' | 'ü' | 'ů' => 'u',
+        'ú' | 'ù' | 'û' | 'ü' | 'ů' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' => 'u',
         'ź' | 'ż' | 'ž' => 'z',
-        'ý' | 'ÿ' => 'y',
+        'ý' | 'ÿ' | 'ỳ' | 'ỷ' | 'ỹ' | 'ỵ' => 'y',
         c => c,
     }
 }
@@ -112,7 +113,7 @@ pub fn as_url(q: &str) -> Option<String> {
     }
     let host = q.split('/').next()?;
     let tld = host.rsplit('.').next()?;
-    let known = ["com", "org", "net", "io", "dev", "pl", "eu", "de", "uk", "app", "ai", "gg", "tv", "me", "co", "gov", "edu", "xyz", "rs"];
+    let known = ["com", "org", "net", "io", "dev", "pl", "eu", "de", "uk", "app", "ai", "gg", "tv", "me", "co", "gov", "edu", "xyz", "rs", "vn"];
     (host.contains('.') && !host.starts_with('.') && known.contains(&tld)).then(|| format!("https://{q}"))
 }
 
@@ -129,6 +130,8 @@ mod tests {
         assert_eq!(best("vsc", &apps), Some("Visual Studio Code"));
         assert_eq!(best("code", &apps), Some("Visual Studio Code"));
         assert_eq!(best("zrodlo", &apps), Some("Źródło"));
+        assert_eq!(best("may tinh", &["Máy tính", "Mặt trời"]), Some("Máy tính"));
+        assert_eq!("Đặng Ưỡn Ỷ Ộ Ễ Ị".chars().map(fold).collect::<String>(), "dang uon y o e i");
         assert_eq!(best("edge mic", &apps), Some("Microsoft Edge"));
         assert_eq!(best("dscrd", &apps), Some("Discord"));
         assert_eq!(best("qqq", &apps), None);
@@ -138,6 +141,7 @@ mod tests {
     #[test]
     fn urls_and_shortcuts() {
         assert_eq!(as_url("github.com/x").as_deref(), Some("https://github.com/x"));
+        assert_eq!(as_url("tuoitre.vn").as_deref(), Some("https://tuoitre.vn"));
         assert_eq!(as_url("notes.txt"), None);
         assert_eq!(as_url("hello world.com"), None);
         assert_eq!(shortcut("yt lo fi").unwrap().1, "https://www.youtube.com/results?search_query=lo%20fi");

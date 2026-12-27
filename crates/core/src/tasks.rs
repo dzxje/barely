@@ -140,6 +140,14 @@ pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)]) -> V
     out
 }
 
+/// An arrangement of one's own, after the pins of the Windows taskbar went from `was` to `now`: what was pinned there
+/// comes to the end, what was taken off there goes. The rest is none of Windows' business.
+pub fn follow(own: &[String], was: &[String], now: &[String]) -> Vec<String> {
+    let kept = own.iter().filter(|p| now.contains(p) || !was.contains(p));
+    let new = now.iter().filter(|p| !was.contains(p) && !own.contains(p));
+    kept.chain(new).cloned().collect()
+}
+
 /// A window that names itself like a shortcut on the taskbar belongs to that one: it is how the profiles of a browser
 /// stay apart. Apps in the list keep their own names.
 pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &str)]) -> Option<&'a str> {
@@ -258,5 +266,13 @@ mod tests {
         assert_eq!(match_app("", r"C:\L\Discord\app-1.0\Tool.exe", &apps), None);
         assert_eq!(match_app("Unknown", r"C:\L\tool.exe", &apps), None);
         assert_eq!(match_app("", "", &[("a", "")]), None);
+    }
+    #[test]
+    fn pins_of_windows_reach_an_arrangement_of_ones_own() {
+        let v = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+        assert_eq!(follow(&v("zalo chrome"), &v("explorer chrome"), &v("explorer chrome spotify")), v("zalo chrome spotify"));
+        assert_eq!(follow(&v("zalo chrome"), &v("explorer chrome"), &v("explorer")), v("zalo"));
+        assert_eq!(follow(&v("spotify zalo"), &v("explorer"), &v("explorer spotify")), v("spotify zalo"), "there already");
+        assert_eq!(follow(&v("zalo"), &v("a b"), &v("b a")), v("zalo"), "only moved");
     }
 }

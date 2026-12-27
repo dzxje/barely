@@ -26,6 +26,8 @@ pub struct Bluetooth {
     pub name: String,
     pub connected: bool,
     pub battery: Option<u8>,
+    /// We can connect or disconnect it.
+    pub audio: bool,
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Net {
@@ -44,6 +46,10 @@ pub struct Net {
     /// The network that could not be joined last time.
     pub failed: Option<String>,
     pub devices: Vec<Bluetooth>,
+    /// The Bluetooth device being switched.
+    pub joining: Option<String>,
+    /// The Bluetooth device for which it failed.
+    pub refused: Option<String>,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -56,6 +62,10 @@ pub enum Cmd {
     /// See whether joining this network has worked; so many looks are left.
     Check(String, u8),
     Disconnect,
+    /// Connect or disconnect a Bluetooth audio device.
+    Device(String, bool),
+    /// See whether switching this Bluetooth device has worked; so many looks are left.
+    DeviceCheck(String, bool, u8),
 }
 
 fn radio(kind: RadioKind) -> Option<Radio> {
@@ -204,7 +214,7 @@ fn paired() -> Vec<Bluetooth> {
             .into_iter()
             .filter_map(|d| {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
-                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None })
+                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None, audio: false })
             })
             .collect())
     };
@@ -215,6 +225,7 @@ fn paired() -> Vec<Bluetooth> {
             None => out.push(d),
         }
     }
+    out.retain(|d| !d.name.is_empty());
     // Battery levels hang on a driver-level device with a similar name.
     if out.iter().any(|d| d.connected) {
         let levels = || -> Result<Vec<(String, u8)>> {
@@ -234,7 +245,10 @@ fn paired() -> Vec<Bluetooth> {
             }
         }
     }
-    out.retain(|d| !d.name.is_empty());
+    let audio = crate::btaudio::names();
+    for d in &mut out {
+        d.audio = audio.iter().any(|e| crate::btaudio::same(e, &d.name));
+    }
     out.sort_by_key(|d| (!d.connected, d.name.to_lowercase()));
     out
 }
@@ -266,7 +280,12 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             let scan = matches!(cmd, Cmd::Scan);
             match cmd {
                 Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
-                Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),
+                Cmd::BluetoothPower(on) => {
+                    power(RadioKind::Bluetooth, on);
+                    if on {
+                        later(&own, 1000, Cmd::Scan);
+                    }
+                }
                 Cmd::Connect(ssid, pw) => {
                     net.failed = None;
                     if Wlan::open().is_some_and(|w| w.connect(&ssid, pw.as_deref())) {
@@ -294,6 +313,29 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         WlanDisconnect(w.handle, &w.interface, None);
                     }
                 },
+                Cmd::Device(name, on) => {
+                    net.joining = Some(name.clone());
+                    net.refused = None;
+                    last = Some(net.clone());
+                    post(net.clone());
+                    if crate::btaudio::connect(&name, on) {
+                        later(&own, 1000, Cmd::DeviceCheck(name, on, 10));
+                    } else {
+                        net.joining = None;
+                        net.refused = Some(name);
+                    }
+                }
+                Cmd::DeviceCheck(name, wanted, left) if net.joining.as_deref() == Some(name.as_str()) => {
+                    net.devices = paired();
+                    if net.devices.iter().any(|d| d.name == name && d.connected == wanted) {
+                        net.joining = None;
+                    } else if left > 0 {
+                        later(&own, 1000, Cmd::DeviceCheck(name, wanted, left - 1));
+                    } else {
+                        net.joining = None;
+                        net.refused = Some(name);
+                    }
+                }
                 _ => {}
             }
             status(&mut net);

@@ -172,6 +172,10 @@ impl Motion {
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
     }
+    /// The ring around what the keys have chosen. Quick, because the next key may come at any moment.
+    pub fn choice(&self) -> Option<Spring> {
+        self.spring(34.0, 0.9)
+    }
     pub fn content_in(&self) -> Duration {
         self.time(150.0)
     }

@@ -1,12 +1,12 @@
 //! Settings. Each page is a list of rows; every change applies at once.
-use super::bar::{limit, utc};
+use super::bar::{limit, percent, utc};
 use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{plural, tr};
-use smooth_core::release::Version;
+use smooth_core::release::{Version, CHANGED};
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -22,16 +22,21 @@ fn page(p: Page) -> (char, &'static str) {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
+        Page::Islands => (g::MORE, tr("Islands")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
         Page::Ai => (g::BOLT, tr("AI limits")),
+        Page::Calendars => (g::CALENDAR, tr("Calendars")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
     }
 }
+
+/// The upper edge by which it can be moved.
+pub const GRIP: f32 = 62.0;
 
 pub fn draw(ui: &mut Ui, p: Page) {
     let c = ui.c;
@@ -43,8 +48,10 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
     nav.cut_top(6.0);
+    // On a low screen they move closer together.
+    let row = (nav.h / Page::ALL.len() as f32).min(40.0);
     for x in Page::ALL {
-        let r = nav.cut_top(40.0).inset(0.0, 1.5);
+        let r = nav.cut_top(row).inset(0.0, 1.5);
         let on = x == p;
         let (gl, name) = page(x);
         if on {
@@ -62,12 +69,14 @@ pub fn draw(ui: &mut Ui, p: Page) {
     ui.p.fill(rect(a.x, a.y + 16.0, 1.0, a.h - 32.0), 0.0, c.line);
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
-    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
+    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Shut);
+    head.cut_right(4.0);
+    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::MINIMIZE, tr("Minimise"), Act::Tuck);
     ui.text(page(p).1, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
     let h = {
-        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };
+        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true, warn: false };
         rows(&mut l, p);
         1e5 - l.a.h
     };
@@ -76,13 +85,15 @@ pub fn draw(ui: &mut Ui, p: Page) {
 
 pub fn body(ui: &mut Ui, p: Page) {
     let a = ui.p.area();
-    rows(&mut List { ui, a, dry: false }, p);
+    rows(&mut List { ui, a, dry: false, warn: false }, p);
 }
 
 struct List<'u, 'a, 'p> {
     ui: &'u mut Ui<'a, 'p>,
     a: Rect,
     dry: bool,
+    /// What is said below a title is about something that went wrong.
+    warn: bool,
 }
 
 type Pick<'x> = (&'x str, bool, Change);
@@ -112,7 +123,7 @@ impl List<'_, '_, '_> {
             self.ui.text(title, rect(q.x, q.y, w, q.h), 13.5, 400, c.text);
         } else {
             self.ui.text(title, rect(q.x, q.y + 9.0, w, 20.0), 13.5, 400, c.text);
-            self.ui.text(sub, rect(q.x, q.y + 29.0, w, 18.0), 12.0, 400, c.faint);
+            self.ui.text(sub, rect(q.x, q.y + 29.0, w, 18.0), 12.0, 400, if self.warn { c.bad } else { c.faint });
         }
         Some(r)
     }
@@ -149,6 +160,26 @@ impl List<'_, '_, '_> {
             if let Some(s) = self.ui.out.spots.last_mut() {
                 s.detail = title.into();
             }
+        }
+    }
+    /// A field that is sent off with the button next to it.
+    fn entry(&mut self, title: &str, sub: &str, f: Field, hint: &str, label: &str) {
+        let b = self.ui.p.measure(label, 13.0, 600) + 28.0;
+        let w = (self.a.w - 2.0 * ROW_PAD) * 0.36;
+        if let Some(mut q) = self.row(title, sub, w + b + 8.0) {
+            let go = q.cut_right(b);
+            self.ui.button(rect(go.x, q.cy() - 16.0, b, 32.0), None, label, Kind::Primary, Act::Submit(f)).detail = title.into();
+            self.ui.field(rect(go.x - 8.0 - w, q.cy() - 17.0, w, 34.0), f, hint, None, 13.0);
+            if let Some(s) = self.ui.out.spots.last_mut() {
+                s.detail = title.into();
+            }
+        }
+    }
+    /// Something between two ends, and what it is now.
+    fn level(&mut self, title: &str, sub: &str, v: f32, (from, to): (f32, f32), now: &str, slide: Slide) {
+        if let Some(q) = self.row(title, sub, 250.0) {
+            self.ui.slider(rect(q.right() - 218.0, q.cy() - 14.0, 152.0, 28.0), (v - from) / (to - from), None, title, slide);
+            self.ui.right(now, rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, self.ui.c.text);
         }
     }
     fn note(&mut self, s: &str) {
@@ -190,7 +221,7 @@ fn rows(l: &mut List, p: Page) {
     match p {
         Page::General => {
             l.section(tr("Basics"));
-            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl));
+            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "Tiếng Việt" => Lang::Vi));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
@@ -245,9 +276,31 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
-            l.section(tr("Islands"));
+            l.section(tr("Apps"));
+            l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
+            l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
+            l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
+            for id in &cfg.bar.hidden_apps {
+                let k = id.clone();
+                l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
+            }
+        }
+        Page::Islands => {
+            let bar = &cfg.bar;
+            l.section(tr("Shape"));
+            l.level(tr("Height"), tr("Text and icons grow with it"), bar.height, Bar::HEIGHTS, &format!("{} px", bar.height), Slide::BarHeight);
+            l.level(tr("Room between them"), "", bar.gap, Bar::GAPS, &format!("{} px", bar.gap), Slide::BarGap);
+            l.level(tr("Round corners"), "", bar.round, Bar::ROUNDS, &percent(bar.round), Slide::BarRound);
+            let icons = (Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX);
+            l.level(tr("App icon size"), "", bar.icon_size, icons, &format!("{} px", (bar.icon_size * bar.zoom()).round()), Slide::IconSize);
+            l.button(tr("As it was"), tr("Size, corners and signs; what is on the bar stays"), tr("Reset"), Act::Set(Rc::new(|c| c.bar.reset_look())));
+            l.section(tr("What is on the bar"));
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+            l.toggle(tr("One island for the system"), tr("Processor, memory and disks side by side"), cfg.bar.together, |c| c.bar.together ^= true);
+            if !cfg.bar.group().is_empty() {
+                l.toggle(tr("Numbers next to the rings"), tr("Without them it is smaller; pointing at a ring still says how much"), cfg.bar.numbers, |c| c.bar.numbers ^= true);
+            }
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
@@ -255,21 +308,10 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
-            l.section(tr("Apps"));
-            l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
-            if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
-                let size = cfg.bar.icon_size;
-                let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
-                let range = Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN;
-                l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, None, tr("App icon size"), Slide::IconSize);
-                let color = l.ui.c.text;
-                l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
-            }
-            l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
-            l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
-            for id in &cfg.bar.hidden_apps {
-                let k = id.clone();
-                l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
+            l.section(tr("Next to the clock"));
+            for (s, name) in [(Sign::Weather, tr("Weather")), (Sign::Network, tr("Network")), (Sign::Volume, tr("Volume")), (Sign::Battery, tr("Battery")), (Sign::Date, tr("Date"))] {
+                let sub = if s == Sign::Weather && cfg.weather.town.is_none() { tr("Shows once a town is chosen") } else { "" };
+                l.switch(name, sub, bar.shows(s), Act::Set(Rc::new(move |c| c.bar.toggle_sign(s))));
             }
         }
         Page::Home => {
@@ -285,6 +327,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Search => {
             l.section(tr("Search"));
+            l.toggle(tr("Short list while typing"), tr("Without the card about the chosen result; right-click for more"), cfg.search.compact, |c| c.search.compact ^= true);
             l.pick(
                 tr("Search the web with"),
                 "",
@@ -304,6 +347,13 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; "4 s" => 4, "6 s" => 6, "10 s" => 10, "20 s" => 20));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
+            l.toggle(tr("Remind me of events"), tr("10 minutes before and when they begin"), cfg.alerts.reminders, |c| c.alerts.reminders ^= true);
+            l.section("Claude Code");
+            l.pick(
+                tr("Sessions"),
+                tr("Tells you through hooks in its settings"),
+                picks!(cfg.alerts.claude, alerts.claude; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
+            );
             l.section("T3 Code");
             l.pick(
                 tr("Agents"),
@@ -321,6 +371,27 @@ fn rows(l: &mut List, p: Page) {
             l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
         }
         Page::Keys => {
+            l.section(tr("Your own shortcuts"));
+            l.note(tr("Click a button, then press the keys. They work everywhere, also in games."));
+            for &d in smooth_core::shortcuts::Deed::ALL {
+                let keys = cfg.shortcuts.get(d).map(|c| c.to_string());
+                let (sub, label) = match st.recording {
+                    Some(r) if r.deed == d => {
+                        let held: String = [(3, "Win+"), (0, "Ctrl+"), (1, "Alt+"), (2, "Shift+")].iter().filter(|h| r.held[h.0]).map(|h| h.1).collect();
+                        let label = match r.bad {
+                            Some(c) => c.to_string(),
+                            None if held.is_empty() => tr("Press keys…").into(),
+                            None => held + "…",
+                        };
+                        l.warn = r.bad.is_some();
+                        (r.says, label)
+                    }
+                    _ if st.refused.contains(&d) => (tr("Another program uses these keys"), keys.unwrap_or_default()),
+                    _ => ("", keys.unwrap_or_else(|| tr("Assign").into())),
+                };
+                l.button(crate::hotkeys::name(d), sub, &label, Act::Record(d));
+                l.warn = false;
+            }
             l.section(tr("Taken over from Windows"));
             l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+B, Win+S"), cfg.general.win_key, |c| c.general.win_key ^= true);
             l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
@@ -356,24 +427,48 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Where the numbers come from"));
             match st.found.t3 {
                 Some(n) => {
-                    let sub = format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"]));
+                    let sub = format!(
+                        "{} {}",
+                        tr("Found:"),
+                        plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "tài khoản có giới hạn")
+                    );
                     l.toggle("T3 Code", &sub, cfg.ai.t3, |c| c.ai.t3 ^= true)
                 }
                 None => {
                     l.row("T3 Code", tr("Not on this PC. It knows the limits of all accounts you use in it"), 0.0);
                 }
             }
-            if st.claude_ready {
+            if let Some(well) = st.found.claude {
+                let sub = match (cfg.ai.claude, well) {
+                    (false, _) | (_, None) => tr("Asks its own program, claude, which costs nothing"),
+                    (_, Some(true)) => tr("Connected: asked again every few minutes"),
+                    (_, Some(false)) => tr("Gave no limits. Sign in once: run claude in a terminal"),
+                };
+                l.toggle("Claude Code", sub, cfg.ai.claude, |c| c.ai.claude ^= true);
+            } else if st.claude_ready {
                 l.row("Claude Code", tr("Connected: limits update while you use it"), 0.0);
             } else {
                 l.button("Claude Code", tr("Reads your limits from its status line, never your account"), tr("Connect"), Act::ClaudeSetup);
+            }
+            match st.found.antigravity {
+                Some(n) => {
+                    let sub = format!(
+                        "{} {}",
+                        tr("Found:"),
+                        plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "tài khoản có giới hạn")
+                    );
+                    l.toggle("Antigravity", if cfg.ai.antigravity { &sub } else { tr("Asks its own program, agy") }, cfg.ai.antigravity, |c| c.ai.antigravity ^= true)
+                }
+                None => {
+                    l.row("Antigravity", tr("Its program agy is not on this PC"), 0.0);
+                }
             }
             l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
             for (i, s) in cfg.ai.sources.iter().enumerate() {
                 let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
                 let sub = match st.found.own.get(i) {
                     Some(0) => tr("No limits in there").to_string(),
-                    Some(n) => plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"]),
+                    Some(n) => plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "tài khoản có giới hạn"),
                     None => String::new(),
                 };
                 let gone = s.clone();
@@ -408,6 +503,45 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Notifications"));
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }
+        Page::Calendars => {
+            let of = |key: &str| st.linked.iter().find(|x| x.key == key);
+            if !cfg.feeds.calendars.is_empty() || st.notion {
+                l.section(tr("Linked"));
+            }
+            for u in &cfg.feeds.calendars {
+                let x = of(u);
+                let name = x.map(|x| x.name.as_str()).filter(|n| !n.is_empty()).map_or_else(|| short_url(u), String::from);
+                let gone = u.clone();
+                l.button(&name, &how(st, x), tr("Remove"), Act::Set(Rc::new(move |c| c.feeds.calendars.retain(|x| *x != gone))));
+            }
+            if st.notion {
+                l.button("Notion", &how(st, of("notion")), tr("Disconnect"), Act::NotionForget);
+                for x in st.linked.iter().filter(|x| x.key.starts_with("notion:")) {
+                    let id = x.key["notion:".len()..].to_string();
+                    let on = !cfg.feeds.notion_hidden.contains(&id);
+                    let name = if x.name.is_empty() { tr("Untitled") } else { &x.name };
+                    let sub = if on { how(st, Some(x)) } else { tr("Hidden").into() };
+                    l.switch(name, &sub, on, Act::Set(Rc::new(move |c| if on { c.feeds.notion_hidden.push(id.clone()) } else { c.feeds.notion_hidden.retain(|x| *x != id) })));
+                }
+            }
+            if !cfg.feeds.calendars.is_empty() || st.notion {
+                l.button(tr("Refreshes every half hour"), tr("And when you open the home panel"), tr("Refresh now"), Act::CalendarsNow);
+            }
+            l.section(tr("Link by address"));
+            l.button("Google Calendar", tr("Settings › your calendar › Integrate › Secret address in iCal format"), tr("Open"), Act::Url("https://calendar.google.com/calendar/u/0/r/settings".into()));
+            l.button("Outlook", tr("Shared calendars › Publish a calendar › ICS link"), tr("Open"), Act::Url("https://outlook.live.com/calendar/0/options/calendar/SharedCalendars".into()));
+            l.entry(tr("Address of the calendar"), tr("Copy it there, paste it here"), Field::Calendar, "https://…", tr("Link"));
+            l.note(tr(
+                "Events are only read, never changed. Apple: share a calendar publicly and paste its webcal:// link. Whoever has a secret address can read the calendar, so it stays on this PC.",
+            ));
+            if !st.notion {
+                l.section("Notion");
+                l.button(tr("1. Create a connection"), tr("Kind: API token. Reading is all it needs"), tr("Open"), Act::Url("https://app.notion.com/developers/connections".into()));
+                l.row(tr("2. Let it see your calendar"), tr("In the database: ••• › Connections › the one you made"), 0.0);
+                l.entry(tr("3. Paste the token"), tr("Every database with a date appears"), Field::Notion, "ntn_…", tr("Link"));
+                l.note(tr("The token is locked up with your Windows account and only sent to Notion."));
+            }
+        }
         Page::Feeds => {
             l.section(tr("Weather"));
             match &cfg.weather.town {
@@ -420,20 +554,6 @@ fn rows(l: &mut List, p: Page) {
                 }
             }
             l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
-            l.section(tr("Calendars"));
-            for (i, u) in cfg.feeds.calendars.iter().enumerate() {
-                l.button(
-                    &short_url(u),
-                    tr("Refreshes every half hour"),
-                    tr("Remove"),
-                    Act::Set(Rc::new(move |c| {
-                        if i < c.feeds.calendars.len() {
-                            c.feeds.calendars.remove(i);
-                        }
-                    })),
-                );
-            }
-            l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
         }
@@ -442,7 +562,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("There is no account and no tracking. Notes, codes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
+            l.note(if CHANGED { tr("Nothing by itself. Only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, Notion if you link it, public contributions from GitHub. Web searches open in your browser.") } else { tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, Notion if you link it, public contributions from GitHub. Web searches open in your browser.") });
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
@@ -451,6 +571,7 @@ fn rows(l: &mut List, p: Page) {
             let title = format!("{} {}", tr("Version"), Version::own());
             let last = || u.looked.map_or(String::new(), |t| format!("{} {}", tr("looked at"), st.clock(minutes(t))));
             match (&u.stage, u.newer()) {
+                _ if CHANGED => drop(l.row(&title, tr("A copy with changes of its own, so it does not look for updates"), 0.0)),
                 (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
                 (_, Some(r)) => l.button(&title, &tr("Smooth {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
                 (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
@@ -458,7 +579,9 @@ fn rows(l: &mut List, p: Page) {
                 (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
                 (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
             }
-            l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+            if !CHANGED {
+                l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+            }
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
@@ -502,6 +625,26 @@ fn accent(l: &mut List) {
     }
 }
 
+/// How a linked calendar is doing.
+fn how(st: &State, x: Option<&Linked>) -> String {
+    let Some(x) = x else { return tr("Fetching it…").into() };
+    match x.trouble {
+        Some(Trouble::Away) => tr("No answer; you see the last copy").into(),
+        Some(Trouble::Gone) => tr("This address no longer works").into(),
+        Some(Trouble::Strange) => tr("There is something else at this address").into(),
+        Some(Trouble::Refused) => tr("Notion does not accept the token").into(),
+        Some(Trouble::Nothing) => tr("It cannot see any database with a date yet").into(),
+        None => {
+            let n = x.count as u64;
+            let what = if x.key == "notion" {
+                plural(n, "database", "databases", ["baza", "bazy", "baz"], "database")
+            } else {
+                plural(n, "event", "events", ["wydarzenie", "wydarzenia", "wydarzeń"], "sự kiện")
+            };
+            format!("{what} · {}", st.clock(minutes(x.at)))
+        }
+    }
+}
 fn short_url(u: &str) -> String {
     let host = u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u);
     format!("{host}/…")

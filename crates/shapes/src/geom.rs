@@ -68,6 +68,9 @@ impl Rect {
         let w = (self.w - gap * (n as f32 - 1.0)) / n as f32;
         (0..n).map(|i| rect(self.x + i as f32 * (w + gap), self.y, w, self.h)).collect()
     }
+    pub fn scaled(&self, k: f32) -> Rect {
+        rect(self.x * k, self.y * k, self.w * k, self.h * k)
+    }
     pub fn center(&self, w: f32, h: f32) -> Rect {
         rect(self.cx() - w / 2.0, self.cy() - h / 2.0, w, h)
     }

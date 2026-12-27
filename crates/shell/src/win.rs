@@ -1,11 +1,14 @@
 //! Windows and their messages. A window procedure only writes down what happened; the program
 //! reads it later, so nothing is ever called back in the middle of something else.
+use smooth_core::claude::Told;
+use smooth_core::shortcuts::{Chord, Deed};
 use smooth_platform::util::{hwnd, id};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::RemoteDesktop::*;
@@ -48,9 +51,14 @@ pub enum Ev {
     Ending,
     /// Another instance was started with this request.
     Call(Call),
-    /// Files or text dragged over a window; `None` when it leaves.
-    Drag(isize, Option<(i32, i32)>),
-    Drop(isize, Vec<String>, Option<String>),
+    /// A shortcut of the user's own, by its place in `Deed::ALL`.
+    Hotkey(usize),
+    /// Claude Code did something.
+    Told(Box<Told>),
+    /// Files or text dragged over a window, `None` when it leaves; `true` when it is files.
+    Drag(isize, Option<(i32, i32)>, bool),
+    /// What was let go, and where.
+    Drop(isize, (i32, i32), Vec<String>, Option<String>),
     /// A screen reader or another tool wants something from the place with this number.
     Ask(isize, usize, crate::uia::Ask),
 }
@@ -204,6 +212,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 return DefWindowProcW(h, m, w, l);
             }
+            WM_HOTKEY => push(Ev::Hotkey(w.0)),
+            WM_COPYDATA => {
+                let told = (l.0 as *const COPYDATASTRUCT).as_ref().filter(|d| d.dwData == TOLD && !d.lpData.is_null() && d.cbData <= 4096);
+                let told = told.and_then(|d| serde_json::from_slice(std::slice::from_raw_parts(d.lpData as *const u8, d.cbData as usize)).ok());
+                let Some(t) = told else { return LRESULT(0) };
+                push(Ev::Told(t));
+                return LRESULT(1);
+            }
             // ABN_FULLSCREENAPP and friends: look at the windows again.
             STRIP => push(Ev::Shell(4, 0)),
             _ if m == shell && shell != 0 => push(Ev::Shell(w.0 as u32, l.0)),
@@ -348,6 +364,29 @@ pub fn caret(h: isize, x: i32, y: i32, height: i32) {
 /// Whether an instance is running and has come far enough to be spoken to.
 pub fn there() -> bool {
     unsafe { FindWindowW(HOST, &home()).is_ok() }
+}
+/// Ask Windows for these keys, wherever they are pressed, in place of those from before. Tells which it would not give.
+pub fn hotkeys(host: isize, all: impl Iterator<Item = (Deed, Chord)>) -> Vec<Deed> {
+    let h = Some(HWND(host as _));
+    let id = |d: Deed| Deed::ALL.iter().position(|x| *x == d).unwrap_or_default() as i32;
+    for d in Deed::ALL {
+        unsafe {
+            let _ = UnregisterHotKey(h, id(*d));
+        }
+    }
+    let held = |c: Chord| [(c.ctrl, MOD_CONTROL), (c.alt, MOD_ALT), (c.shift, MOD_SHIFT), (c.win, MOD_WIN)].into_iter().filter(|m| m.0).fold(MOD_NOREPEAT, |a, m| a | m.1);
+    all.filter(|(d, c)| unsafe { RegisterHotKey(h, id(*d), held(*c), c.key as u32) }.is_err()).map(|x| x.0).collect()
+}
+/// Marks what `tell` sends.
+const TOLD: usize = 0x534d_4f4f;
+/// Tell the running copy what Claude Code does. Without one nothing happens.
+pub fn tell(t: &Told) {
+    let Ok(b) = serde_json::to_vec(t) else { return };
+    let d = COPYDATASTRUCT { dwData: TOLD, cbData: b.len() as u32, lpData: b.as_ptr() as _ };
+    unsafe {
+        let Ok(h) = FindWindowW(HOST, &home()) else { return };
+        SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&d as *const _ as isize), SMTO_ABORTIFHUNG, 1000, None);
+    }
 }
 /// Send a request to the instance that is already running.
 pub fn call(c: Call) -> Option<u32> {

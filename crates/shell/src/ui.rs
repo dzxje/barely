@@ -33,6 +33,7 @@ pub mod g {
     pub const PIN: char = '\u{E718}';
     pub const UNPIN: char = '\u{E77A}';
     pub const CLOSE: char = '\u{E711}';
+    pub const MINIMIZE: char = '\u{E921}';
     pub const CHECK: char = '\u{E73E}';
     pub const RIGHT: char = '\u{E76C}';
     pub const LEFT: char = '\u{E76B}';
@@ -47,6 +48,8 @@ pub mod g {
     pub const PASTE: char = '\u{E77F}';
     pub const CAMERA: char = '\u{E722}';
     pub const MIC: char = '\u{E720}';
+    pub const MIC_OFF: char = '\u{EC54}';
+    pub const CUP: char = '\u{EC32}';
     pub const SUN: char = '\u{E706}';
     pub const NIGHT: char = '\u{F08C}';
     pub const TIMER: char = '\u{E916}';
@@ -171,6 +174,31 @@ pub struct Out {
     pub edits: Vec<(Field, Rect, f32)>,
 }
 
+impl Out {
+    /// The same for a view that was painted `k` times as large. `round`: how round highlights still are.
+    fn scaled(mut self, k: f32, round: f32) -> Out {
+        for s in &mut self.spots {
+            s.r = s.r.scaled(k);
+            s.glow = s.glow.map(|q| q * k * round);
+        }
+        for s in &mut self.sprites {
+            s.r = s.r.scaled(k);
+        }
+        for e in &mut self.edits {
+            (e.1, e.2) = (e.1.scaled(k), e.2 * k);
+        }
+        for t in &mut self.thumbs {
+            t.1 = t.1.scaled(k);
+        }
+        self.body = self.body.map(|(r, h)| (r.scaled(k), h * k));
+        self.caret = self.caret.map(|r| r.scaled(k));
+        self.ring = self.ring.map(|(r, q)| (r.scaled(k), q * k));
+        self.wave = self.wave.map(|(r, c)| (r.scaled(k), c));
+        self.marquee = self.marquee.map(|(r, t, s)| (r.scaled(k), t, TextStyle { size: s.size * k, ..s }));
+        self
+    }
+}
+
 pub struct Ui<'a, 'p> {
     pub p: &'a mut Painter<'p>,
     pub st: &'a State,
@@ -199,6 +227,15 @@ pub enum Kind {
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
         Ui { p, st, c: st.pal, out: Out::default(), ctx }
+    }
+    /// Draw something `k` times as large as it says.
+    pub fn zoomed(&mut self, k: f32, round: f32, draw: impl FnOnce(&mut Ui)) {
+        let (st, ctx, out) = (self.st, self.ctx, &mut self.out);
+        self.p.zoomed(k, |p| {
+            let mut ui = Ui::new(p, st, ctx);
+            draw(&mut ui);
+            *out = ui.out.scaled(k, round);
+        });
     }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
         TextStyle { size, weight, align, color, wrap: false }
@@ -320,7 +357,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         let empty = Default::default();
         let t = self.st.drafts.get(&f).unwrap_or(&empty);
         let on = self.st.field == Some(f);
-        let secret = f == Field::WifiPassword;
+        let secret = f.secret();
         let mask = |s: String| if secret { "•".repeat(s.chars().count()) } else { s };
         let shown = mask(t.text.clone());
         if shown.is_empty() {
@@ -387,19 +424,17 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }
 
+/// The mark of the app: two drops flowing around each other.
+pub fn mark(p: &Painter, c: &Palette, r: Rect) {
+    p.drops(r.cx(), r.cy(), r.w.min(r.h) / 2.0, [c.accent, c.accent.mix(c.text, 0.55)]);
+}
+
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-        // Four drops around a point.
-        Drawn::Mark => {
-            for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let s = r.h * 0.285;
-                let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
-                p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
-            }
-        }
+        Drawn::Mark => mark(p, c, r.center(r.h * 0.86, r.h * 0.86)),
     }
 }
 
@@ -413,5 +448,5 @@ pub fn bytes(n: u64) -> String {
         _ => (n / 1024.0, "KB"),
     };
     let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
-    format!("{} {u}", if smooth_core::i18n::polish() { s.replace('.', ",") } else { s })
+    format!("{} {u}", smooth_core::i18n::decimal(s))
 }

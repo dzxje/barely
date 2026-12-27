@@ -8,7 +8,7 @@ Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick set
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
 > **State: 0.5, early.** It runs, and it is careful with your taskbar, but it is young, so expect
-> rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
+> rough edges. `smooth --try` starts it next to the normal taskbar and takes nothing but the Windows key.
 
 ## What it does
 
@@ -61,7 +61,7 @@ mode, colour picker, night light, and the icons other programs keep in the notif
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
-Colours follow the wallpaper. There is a dark and a light theme, English and Polish, keyboard control everywhere, names
+Colours follow the wallpaper. There is a dark and a light theme, English, Polish and Vietnamese, keyboard control everywhere, names
 and values for screen readers, and no movement when Windows is told to show no animations.
 
 | Keys | |
@@ -103,7 +103,7 @@ Replacing a part of the system is only acceptable if it can never leave you with
 Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest). It is one file:
 
 ```
-smooth.exe --try        beside the Windows taskbar, no keys taken
+smooth.exe --try        beside the Windows taskbar, only the Windows key taken
 smooth.exe              the real thing
 smooth.exe --install    copies it to your programs, with a shortcut
 ```
@@ -116,9 +116,7 @@ Visual Studio C++ build tools, and run `cargo build --release`; the program is t
 
 Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.
 
-**Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
-it. Smooth is back within a second or two, with a running timer still running. If the new version does not start, the old one takes its place
-again. Nothing is installed without that click, and *Settings → About* has a switch to stop looking.
+**Updates:** this copy has changes of its own, so it does not look for new versions. An update would put the original in its place.
 
 ## What it costs
 
@@ -138,17 +136,15 @@ time at rest comes from reading the load for the islands every two seconds, and 
 
 ## Privacy
 
-There is no telemetry and no account. One thing is on from the start, and can be switched off under *Settings → About*: a few times a
-day Smooth asks GitHub whether there is a new version. GitHub sees what it sees of every visitor, an address and the name of the program. Everything
-else talks to the network only once you switch it on:
+There is no telemetry and no account. Nothing talks to the network until you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
-| AI plan limits | the `https://` addresses you add, if any |
+| Notion | your token, which is kept encrypted, to [Notion](https://api.notion.com), to read the databases it may see |
+| AI plan limits | the `https://` addresses you add, if any. Antigravity and Claude Code are asked through their own programs, `agy usage` and `claude -p /usage`, which ask Google and Anthropic |
 
 Login codes are found by looking at notifications on your computer, and stay there. The clipboard list, pictures included, is
 a folder on your computer and nothing else. It can be switched off, and leaves out what password managers mark as private. AI plan limits come from files T3 Code and Codex keep on your computer and from the
@@ -173,7 +169,9 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 ## Known limits
 
 - Virtual desktops and Win+Tab stay with Windows.
-- Night light and casting have no public interface, so those tiles open the page Windows has for them.
+- Mono audio cannot be switched without restarting the sound service of Windows, so the accessibility page leaves it out.
+- Night light has no public interface. Smooth changes what Windows has written down about it; where that looks different, the tile opens the page of Windows.
+- Wireless displays are connected with a call that Windows only describes for apps from its store. If it does not work, the panel offers the way of Windows.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, so the Windows key and
   Alt+Tab behave as usual there.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:

@@ -296,6 +296,42 @@ impl<'a> Painter<'a> {
         self.arc(x, y, radius, width, 0.0, 1.0, track);
         self.arc(x, y, radius, width, 0.0, value.clamp(0.0, 1.0), col);
     }
+    /// Two drops that flow around each other, with an S of nothing between them. Together they fill a circle.
+    pub fn drops(&self, x: f32, y: f32, radius: f32, cols: [Color; 2]) {
+        // Drawn on a disc of 42: 40 and half of the line that rounds the tip.
+        const R: f32 = 40.0;
+        const EDGE: f32 = 4.0;
+        // Half the gap, and the circle each half of the S runs along.
+        const D: f32 = 5.4;
+        const H: f32 = R / 2.0;
+        const LEAN: f32 = 30.0;
+        let k = radius / (R + EDGE / 2.0);
+        // Where the inner edge meets the rim.
+        let ty = (2.0 * H * D + D * D - R * R) / (2.0 * H);
+        let tx = -(R * R - ty * ty).sqrt();
+        for (turn, col) in [(LEAN, cols[0]), (LEAN + 180.0, cols[1])] {
+            let (sin, cos) = turn.to_radians().sin_cos();
+            let at = |px: f32, py: f32| v2(x + (px * cos - py * sin) * k, y + (px * sin + py * cos) * k);
+            let g = self.path(|s| unsafe {
+                let arc = |to: Vector2, rx: f32, ry: f32, way: D2D1_SWEEP_DIRECTION| {
+                    s.AddArc(&D2D1_ARC_SEGMENT { point: to, size: D2D_SIZE_F { width: rx * k, height: ry * k }, rotationAngle: turn, sweepDirection: way, arcSize: D2D1_ARC_SIZE_SMALL })
+                };
+                let (left, right) = (D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_SWEEP_DIRECTION_CLOCKWISE);
+                s.BeginFigure(at(tx, ty), D2D1_FIGURE_BEGIN_FILLED);
+                arc(at(-R, 0.0), R, R, left);
+                arc(at(0.0, R - D), R, R - D, left);
+                arc(at(0.0, D), H - D, H - D, left);
+                arc(at(tx, ty), H + D, H + D, right);
+                s.EndFigure(D2D1_FIGURE_END_CLOSED);
+            });
+            if let (Some(g), Some(b)) = (g, self.brush(col)) {
+                unsafe {
+                    self.dc.FillGeometry(&g, &b, None);
+                    self.dc.DrawGeometry(&g, &b, EDGE * k, &self.gfx.shared.round);
+                }
+            }
+        }
+    }
     /// A smooth line through `values` (0..=1, left to right), optionally with a soft fill below.
     pub fn chart(&self, a: Rect, values: &[f32], width: f32, col: Color, fill: bool) {
         if values.len() < 2 {
@@ -423,6 +459,15 @@ impl<'a> Painter<'a> {
         let mut p = Painter::new(self.dc, self.gfx, base, self.scale, (r.w, r.h));
         // Things may stick out of `r`, so only the outer limits count.
         p.seen = self.seen.offset(-r.x, -r.y);
+        draw(&mut p);
+        drop(p);
+        unsafe { self.dc.SetTransform(&self.base) }
+    }
+    /// Everything larger by that much, in an area that is smaller by as much.
+    pub fn zoomed(&mut self, by: f32, draw: impl FnOnce(&mut Painter)) {
+        let base = Matrix3x2 { M11: self.base.M11 * by, M22: self.base.M22 * by, ..self.base };
+        let mut p = Painter::new(self.dc, self.gfx, base, self.scale * by, (self.size.0 / by, self.size.1 / by));
+        p.seen = self.seen.scaled(1.0 / by);
         draw(&mut p);
         drop(p);
         unsafe { self.dc.SetTransform(&self.base) }

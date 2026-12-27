@@ -98,6 +98,17 @@ fn plan_limits() {
         ],
         |t| usage::own(t, "file", 0).into_iter().for_each(look),
     );
+    let source = smooth_core::notion::Source { id: "a".into(), name: "Tasks".into(), date: "Date".into() };
+    feed(
+        &[
+            r#"{"results":[{"id":"a-1","title":[{"plain_text":"Tasks"}],"properties":{"Name":{"type":"title"},"Date":{"type":"date"}}}],"has_more":true,"next_cursor":"x"}"#,
+            r#"{"results":[{"url":"https://x.y/z","properties":{"Name":{"type":"title","title":[{"plain_text":"Ăn trưa"}]},"Date":{"type":"date","date":{"start":"2026-12-24T09:30:00.000+07:00","end":"2026-12-26"}}}}],"has_more":false}"#,
+        ],
+        |t| drop((smooth_core::notion::sources(t), smooth_core::notion::events(t, &source, &|t| t, &|_, t| Some(t)), smooth_core::notion::token(t))),
+    );
+    feed(&["https://calendar.google.com/calendar/ical/a/basic.ics", "webcal://p01.icloud.com/x", "https://outlook.live.com/owa/1/calendar.html"], |t| {
+        drop((smooth_core::ics::address(t), smooth_core::ics::surely(t), smooth_core::ics::name(t)))
+    });
     feed(&[r#"<toast><visual><image placement="appLogoOverride" hint-crop="circle" src="file:///C%3A/a%C4%85.png"/></visual></toast>"#], |t| drop(smooth_core::toast::face(t)));
     feed(&[r#"<toast activationType="protocol" launch="ms-settings:a&amp;b"><visual/></toast>"#], |t| drop(smooth_core::toast::link(t)));
     feed(
@@ -114,6 +125,11 @@ fn typed_text() {
     feed(&["Dentist at 3 pm tomorrow", "Dentysta jutro o 15:30", "Obiad w czwartek 12.00", "1h 30m"], |t| {
         let _ = (quickadd::parse(t, today), quickadd::duration(t));
     });
+    smooth_core::i18n::speak(smooth_core::i18n::Tongue::Vietnamese);
+    feed(&["Họp lúc 3h30 chiều mai", "Ăn tối 7 giờ rưỡi tối nay", "Nộp báo cáo thứ sáu tuần sau", "buổi sáng 9:15 cn"], |t| {
+        let _ = (quickadd::parse(t, today), quickadd::duration(t));
+    });
+    smooth_core::i18n::speak(smooth_core::i18n::Tongue::English);
     feed(&["2*(3+4)^2/sqrt(2)", "15% of 80", "-2^-3^2"], |t| drop(calc::eval(t).map(calc::show)));
     feed(&["Your code is 482 913", "Kod: 4829-13, ważny 5 minut", "G-482913 is your verification code"], |t| drop(codes::find(t)));
     feed(&["yt lo fi", "github.com/x?a=b", "wiki Łódź"], |t| {
