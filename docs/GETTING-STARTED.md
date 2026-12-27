@@ -6,8 +6,7 @@ This is a personal copy of [Smooth](https://github.com/fursonek/smooth), changed
 ## 1. Download
 
 Get `smooth.exe` from the [latest release](https://github.com/dzxje/smooth/releases/latest) and put it in a folder where it can stay, such
-as `Documents\Smooth`. It is one file, nothing else is needed. While the repository is private you have to be signed in to GitHub with an
-account that was invited.
+as `Documents\Smooth`. It is one file, nothing else is needed.
 
 The file is not signed, so Windows may say that it protected your PC. If you got the file from the page above and trust it, choose *More
 info*, then *Run anyway*. The release page also shows its SHA-256, which you can compare with:
