@@ -1,57 +1,113 @@
 <h1 align="center">Smooth, dzxje's edition</h1>
-<p align="center">The taskbar, Start menu, Alt+Tab and quick settings of Windows 11, as a few islands of glass.</p>
+<p align="center">A calmer, better-looking replacement for the Windows 11 taskbar, with everything you reach for all day in one place.</p>
+<p align="center">
+  <a href="https://github.com/dzxje/smooth/releases/latest"><b>Download</b></a> ·
+  <a href="docs/GETTING-STARTED.md"><b>Getting started</b></a> ·
+  <a href="#what-it-can-do"><b>What it can do</b></a> ·
+  <a href="#questions"><b>Questions</b></a>
+</p>
 
-![The home panel, quick settings, the system panel and the bar](docs/images/overview.png)
+![The home panel, quick settings, AI limits and the bar of Smooth](docs/images/overview.png)
 
-> [!IMPORTANT]
-> This is a **personal, modified copy** of [fursonek/smooth](https://github.com/fursonek/smooth), based on version 0.5.0.
-> It is not an official build, and the original author is not responsible for what was changed here.
-> For the original, go to [the author's releases](https://github.com/fursonek/smooth/releases/latest). See [Sources and credits](#sources-and-credits).
+<p align="center"><sub>Taken on a real computer. App icons, the song, the clipboard and device names are covered.</sub></p>
 
-- [What is different here](#what-is-different-here)
-- [Install and run](#install-and-run)
-- [Shortcuts](#shortcuts)
-- [Calendars and AI limits](#calendars-and-ai-limits)
-- [Privacy](#privacy)
-- [Known limits](#known-limits)
-- [The code](#the-code)
-- [Sources and credits](#sources-and-credits)
-- [Licence](#licence)
+> [!NOTE]
+> This is a personal, modified copy of [fursonek/smooth](https://github.com/fursonek/smooth), based on version 0.5.0. It is not an official
+> build. The idea and most of the code are the original author's: see [Sources and credits](#sources-and-credits).
 
-## What is different here
+## Why it exists
 
-The foundation is the original: the bar of islands, the Start menu, Alt+Tab with live windows, quick settings, the stash, the music
-player, iCal calendars, AI limits of Claude Code, Codex and T3 Code, the glass and the movement. This copy changes and adds:
+The Windows taskbar gets the job done, but it takes a strip of the screen for a row of icons, and nearly everything else sits behind another
+window: sound in one place, Bluetooth in another, the calendar in a third. This copy of Smooth was made for four reasons:
 
-| | |
+- **The taskbar is in the way.** Smooth puts a few small islands of glass in its place and leaves the rest of the screen alone.
+- **Everything should be one click away.** Music, calendar, to-dos, clipboard, microphone and wireless displays, without opening five windows.
+- **AI has limits.** If you work with Claude, or with Gemini in Antigravity, you see how much is left before it runs out, and Smooth
+  can tell you when Claude Code needs you.
+- **It should speak Vietnamese.** The original comes in English and Polish. This copy adds Vietnamese, everywhere.
+
+## Is it for you?
+
+| It fits if you… | Better not if you… |
 |---|---|
-| **Vietnamese** | The whole interface, next to English and Polish |
-| **Islands** | Smaller, with a height, spacing and roundness you can set; processor, memory and disks share one island and one panel |
-| **Search** | A more compact box after pressing the Windows key |
-| **Calendars** | Also reads Notion databases, and reminds you before an event |
-| **Casting** | A panel of its own to find and connect wireless displays |
-| **Bluetooth** | Reconnect and pair devices right in the panel |
-| **Microphone** | Mute every microphone with one button, and see which app is recording |
-| **Keep awake** | No sleep for 30 minutes, 1 hour, 2 hours, or until you turn it off |
-| **Night light, accessibility, power** | Set in panels of their own instead of Windows Settings |
-| **Custom shortcuts** | Your own keys for 25 functions |
-| **Claude Code and Antigravity** | Numbers that update themselves by asking Claude Code directly, limits of Antigravity as well, and an alert when a Claude Code session waits for you or is done |
-| **Settings window** | Can be moved and minimised, and stays open when you click elsewhere |
-| **Memory** | Gives back what panels needed about 15 seconds after they close: 39 MB instead of 62 MB afterwards, measured on two screens |
-| **More** | Smoother Alt+Tab, a pictures tab in the clipboard list, a new logo, no automatic updates |
+| want a cleaner desktop and like to arrange it your way | need something finished and supported by a company |
+| often change sound, Wi-Fi, Bluetooth or the microphone | use Windows 10, or a PC with an ARM processor |
+| use Claude Code or Antigravity and keep an eye on limits | expect it to save memory: the Windows taskbar keeps running, hidden |
+| want your taskbar and its panels in Vietnamese | need software signed by a known publisher at work |
+
+## What it can do
+
+### One bar instead of the taskbar
+
+Your apps, the time, music and signs for Wi-Fi, sound and battery, each in an island of its own. Drag them into the order you like, set their
+height, spacing and roundness, and choose whether the bar is on every screen and whether it hides by itself.
+
+*What you gain:* the same things as before, in less space.
+
+### A pill that tells you what matters now
+
+The pill in the middle shows the song that is playing, a running timer, the next event, a new message or a login code to copy. A click turns
+it into the **home panel**: player, timer and focus mode, the last things you copied, to-dos, notifications and calendar.
+
+*What you gain:* one look instead of four apps.
+
+### Quick settings that go further
+
+Wi-Fi, Bluetooth, sound, a volume for each app, brightness of every screen, and buttons for the rest:
+
+| Button | What it does for you |
+|---|---|
+| **Mute mic** | Turns off every microphone at once, and the bar shows which app is recording |
+| **Keep awake** | The computer does not fall asleep for 30 minutes, 1 hour or 2 hours or, while plugged in, until you say so |
+| **Cast** | Finds wireless displays and connects to them |
+| **Night light** | Warmer colours in the evening, with a slider for how warm |
+| **Focus** and **Quiet** | A timer for work, and silence from notifications |
+| **Accessibility** | Magnifier, captions, contrast and more, without searching the settings of Windows |
+
+![Keep awake, accessibility and power, each in a panel of its own](docs/images/panels.png)
+
+### Search that stays out of the way
+
+Press <kbd>Win</kbd> and type: apps, files, settings, sums or the web. Only a small box opens, not half the screen.
+
+### Everything you copied
+
+<kbd>Win</kbd>+<kbd>V</kbd> lists texts, links, files and pictures, with pictures you can actually see. Type to find one,
+<kbd>Enter</kbd> to paste it.
+
+### Your calendars, and a reminder
+
+Google Calendar and others through their iCal address, or a Notion database. The home panel shows the day, and the pill reminds you before
+something starts.
+
+### AI limits at a glance
+
+How much of your Claude, Codex and Antigravity plans (which include Gemini) is left, when it starts over, and whether it will last. If you
+use Claude Code, switch on its alerts under *Settings → Notifications*: Smooth then tells you when a session waits for your answer or is
+done, and a click brings you to its window. This adds a few lines to the settings of Claude Code, which switching it off removes.
+
+### Shortcuts of your own
+
+Give 25 functions the keys you like, for example <kbd>Ctrl</kbd>+<kbd>M</kbd> to mute the microphone from any window.
 
 ![Settings for the islands and for shortcuts](docs/images/settings.png)
 
-## Install and run
+## Get it in two minutes
 
-You need **Windows 11, 64-bit (x64)**. Download `smooth.exe` from the [latest release](https://github.com/dzxje/smooth/releases/latest).
-It is one file, and this tries it beside the Windows taskbar, taking only the Windows key and hiding nothing:
+You need **Windows 11, 64-bit**. No installation and no administrator rights.
 
-```powershell
-.\smooth.exe --try
-```
+1. Download `smooth.exe` from the [latest release](https://github.com/dzxje/smooth/releases/latest).
+2. Open a terminal in its folder and try it **beside** your taskbar. Nothing is hidden, and only the Windows key is taken:
 
-New to it? [Getting started](docs/GETTING-STARTED.md) goes through it step by step, including how to get your taskbar back.
+   ```powershell
+   .\smooth.exe --try
+   ```
+
+3. Not for you? `.\smooth.exe --quit` ends it. Like it? `.\smooth.exe --install` copies it to your programs, adds it to the Start menu, and
+   starts it for real, in place of the Windows taskbar.
+
+It starts in Vietnamese; the language is the first thing in its settings. [Getting started](docs/GETTING-STARTED.md) shows every step, also
+what to do when Windows warns about the file.
 
 | Command | What it does |
 |---|---|
@@ -61,14 +117,6 @@ New to it? [Getting started](docs/GETTING-STARTED.md) goes through it step by st
 | `smooth.exe --restore` | Brings the Windows taskbar back |
 | `smooth.exe --install` | Copies it to your programs, with a shortcut |
 | `smooth.exe --uninstall` | Removes that copy |
-
-When Smooth quits or crashes, a tiny second process puts the Windows taskbar back. If it is still missing, run
-`smooth.exe --restore`.
-
-**To build it yourself**, install [Rust](https://rustup.rs) and the Visual Studio C++ build tools (*Desktop development with C++*), then
-run `cargo build --release`. The program is then in `target\release`.
-
-Settings and data live in `%LOCALAPPDATA%\Smooth`. You can edit `config.toml` there by hand.
 
 ## Shortcuts
 
@@ -83,6 +131,22 @@ Settings and data live in `%LOCALAPPDATA%\Smooth`. You can edit `config.toml` th
 
 Under **Settings → Shortcuts** you can hand these back to Windows, or add your own: hold Ctrl, Alt, Shift or Windows together with
 another key. Combinations that nearly every app needs, such as <kbd>Ctrl</kbd>+<kbd>C</kbd>, are refused.
+
+## Questions
+
+**Can I lose my taskbar?** It is only hidden. When Smooth quits or crashes, a second, tiny program brings it back. If it is ever still
+missing, run `smooth.exe --restore`.
+
+**Does it slow the computer down?** On a laptop with two screens it used about 39 MB of memory a minute after its panels were closed, and
+about 3 % of one processor core. That comes on top of the Windows taskbar, which keeps running.
+
+**Why does Windows warn me?** The program is not signed, as a certificate costs money. The source is all here, and each release shows the
+SHA-256 of its file.
+
+**Does it update itself?** No. New versions appear under [Releases](https://github.com/dzxje/smooth/releases).
+
+**How do I remove it?** Under *Installed apps* in Windows, or with `smooth.exe --uninstall`. If you never installed it, run
+`.\smooth.exe --uninstall` all the same, which also undoes starting with Windows and the link to Claude Code, then delete the file.
 
 ## Calendars and AI limits
 
@@ -118,6 +182,9 @@ Smooth has no account and sends no usage statistics. These parts use the network
 To notice when you reach a limit, Smooth also reads the end of the session logs of Claude Code and Codex. That stays on your computer,
 as do the clipboard list, your to-dos and your screen time.
 
+Calendar addresses and the clipboard list are kept on your computer without encryption, in `%LOCALAPPDATA%\Smooth`. Do not share that
+folder: a secret calendar address lets anyone who has it read the calendar.
+
 ## Known limits
 
 - So far it has run on one computer, with Windows 11 build 26300.
@@ -127,7 +194,21 @@ as do the clipboard list, your to-dos and your screen time.
 - The way Claude Code is asked for its limits is not in its official documentation, so it may stop working too.
 - Virtual desktops and Win+Tab stay with Windows.
 
-## The code
+## What differs from the original
+
+Already in the original: the bar of islands, the pill, Start, Alt+Tab with live windows, quick settings, the clipboard list, the player, iCal
+calendars, AI limits read from Claude Code, Codex and T3 Code, the glass and the movement.
+
+Changed or added here: Vietnamese; smaller islands with their own height, spacing and roundness, and one island for processor, memory and
+disks; a more compact search; Notion calendars and reminders; panels for casting, Bluetooth pairing, night light and accessibility; screen,
+sleep and lid settings in the power panel; the microphone switch; keep awake; shortcuts of your own; limits of Antigravity and self-updating ones of Claude Code, with alerts; settings that
+can be moved and minimised; less memory after panels close; a new logo; no automatic updates.
+
+## For developers
+
+Written in Rust, drawn by the compositor of Windows itself, with no browser engine inside. To build it, install
+[Rust](https://rustup.rs) and the Visual Studio C++ build tools (*Desktop development with C++*), then run `cargo build --release`. Settings
+and data live in `%LOCALAPPDATA%\Smooth`, and `config.toml` there can be edited by hand.
 
 | Folder | What is in it |
 |---|---|
@@ -152,7 +233,7 @@ most of the code here are theirs. If you like Smooth, please star and support [t
 | Based on | Version 0.5.0, commit [`54532c4`](https://github.com/fursonek/smooth/commit/54532c464760170e32c128003fa35e560bff170e) (25 December 2026) |
 | Original licence | GNU GPL, version 3 |
 | Modified by | [dzxje](https://github.com/dzxje), since 26 December 2026 |
-| What was changed | [What is different here](#what-is-different-here); every line is in the git history |
+| What was changed | [What differs from the original](#what-differs-from-the-original); every line is in the git history |
 
 The git history of the original is kept, so each change still carries the name of its author. These people had contributed code to the
 original up to that commit, by their names in git:

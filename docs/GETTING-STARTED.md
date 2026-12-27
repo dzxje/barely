@@ -55,7 +55,8 @@ Restarting the computer helps too, unless Smooth is set to start with Windows.
 
 ## Remove it
 
-Quit it first. If you installed it, use *Installed apps* in Windows or run `.\smooth.exe --uninstall`. Otherwise delete `smooth.exe`.
+Quit it first. If you installed it, use *Installed apps* in Windows or run `.\smooth.exe --uninstall`. If you never installed it, run
+`.\smooth.exe --uninstall` all the same: it also undoes starting with Windows and the link to Claude Code. Then delete `smooth.exe`.
 Your settings are in `%LOCALAPPDATA%\Smooth`; delete that folder if you do not want to keep them.
 
 ## Good to know
