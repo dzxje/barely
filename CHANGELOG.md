@@ -3,6 +3,19 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.0-vi.4
+
+### New
+
+- The calendar in the home panel shows the Vietnamese lunar date below every day, and marks the first and the fifteenth of a lunar month. It is
+  worked out on your computer, so it needs no network. In other languages than Vietnamese it is off; the switch is "Lunar calendar" under
+  Settings → General.
+
+### Fixed
+
+- Login codes from notifications are no longer written to the disk, unless you pin one. Those that older versions kept there are removed at the
+  first start.
+
 ## 0.5.0-vi.3
 
 ### New

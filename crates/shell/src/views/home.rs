@@ -5,6 +5,7 @@ use crate::ui::*;
 use smooth_compose::Align;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, month_of, tr, weekday_short};
+use smooth_core::lunar::Lunar;
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
@@ -120,7 +121,11 @@ pub fn draw(ui: &mut Ui) {
     ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
     head.cut_right(10.0);
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
-    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+    let mut date = capital(&long_date(st.today()));
+    if st.cfg.general.shows_lunar() {
+        date += &format!(" · {}", Lunar::of(st.today()).short());
+    }
+    ui.text(&date, rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
     if h.media && st.track.is_some() {
         media(ui, a.cut_top(116.0));
@@ -393,6 +398,16 @@ fn calendar(ui: &mut Ui, mut a: Rect, f: Fit) {
     ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
     ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
     ui.text(&title, t, 14.0, 600, c.text);
+    let lunar = st.cfg.general.shows_lunar();
+    if lunar {
+        // Of the chosen day, if there is room: that of today is above already.
+        let l = Lunar::of(st.day);
+        let (short, year) = (l.short(), l.year());
+        head.cut_left(8.0);
+        let full = format!("{short}, {year}");
+        let shown = [full, short].into_iter().find(|s| ui.p.measure(s, 12.0, 400) + 4.0 <= head.w);
+        ui.text(&shown.unwrap_or_default(), head, 12.0, 400, c.dim);
+    }
 
     let first = first_week(st, f.weeks);
     let names = a.cut_top(22.0).columns(7, 4.0);
@@ -416,12 +431,19 @@ fn calendar(ui: &mut Ui, mut a: Rect, f: Fit) {
             } else {
                 c.text
             };
-            ui.center(&d.d.to_string(), rect(q.x, q.y - 1.0, q.w, q.h - 4.0), 13.5, 600, col);
+            let moon = lunar.then(|| Lunar::of(d));
+            // Both numbers and the dots share the room of one day.
+            ui.center(&d.d.to_string(), rect(q.x, q.y - 1.0, q.w, q.h - if moon.is_some() { 11.0 } else { 4.0 }), 13.5, 600, col);
+            if let Some(l) = moon {
+                let col = if on || !l.marked() || st.month && d.m != st.day.m { col.alpha(0.75) } else { c.accent };
+                ui.center(&l.small(), rect(q.x, q.y + 18.0, q.w, 11.0), 9.0, 400, col);
+            }
             for k in 0..st.agenda(d).len().min(3) {
                 let n = st.agenda(d).len().min(3) as f32;
-                ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.7, if on { c.on_accent } else { c.accent });
+                ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - if lunar { 4.0 } else { 6.5 }, if lunar { 1.4 } else { 1.7 }, if on { c.on_accent } else { c.accent });
             }
-            ui.spot(q, &long_date(d), 12.0, Act::Day(d)).role = Role::Radio(on);
+            let name = moon.map_or_else(|| long_date(d), |l| format!("{}, {}", long_date(d), l.short()));
+            ui.spot(q, &name, 12.0, Act::Day(d)).role = Role::Radio(on);
         }
     }
     a.cut_top(8.0);

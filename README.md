@@ -204,7 +204,7 @@ folder: a secret calendar address lets anyone who has it read the calendar.
 Already in the original: the bar of islands, the pill, Start, Alt+Tab with live windows, quick settings, the clipboard list, the player, iCal
 calendars, AI limits read from Claude Code, Codex and T3 Code, the glass and the movement.
 
-Changed or added here: Vietnamese; smaller islands with their own height, spacing and roundness, and one island for processor, memory and
+Changed or added here: Vietnamese; the Vietnamese lunar calendar; smaller islands with their own height, spacing and roundness, and one island for processor, memory and
 disks; a more compact search; Notion calendars and reminders; panels for casting, Bluetooth pairing, night light and accessibility; screen,
 sleep and lid settings in the power panel; the microphone switch; keep awake; shortcuts of your own; limits of Antigravity and self-updating ones of Claude Code, with alerts; settings that
 can be moved and minimised; less memory after panels close; a new logo; updates that install themselves.

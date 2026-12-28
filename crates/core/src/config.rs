@@ -150,6 +150,8 @@ pub struct General {
     pub clips_key: bool,
     pub clock: Clock,
     pub week_starts_monday: bool,
+    /// Days of the Vietnamese lunar calendar. `None` until somebody chooses: then only in Vietnamese.
+    pub lunar: Option<bool>,
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
@@ -389,6 +391,12 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
+impl General {
+    pub fn shows_lunar(&self) -> bool {
+        self.lunar.unwrap_or(crate::i18n::tongue() == crate::i18n::Tongue::Vietnamese)
+    }
+}
+
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -402,6 +410,7 @@ impl Default for General {
             clips_key: true,
             clock: Clock::Auto,
             week_starts_monday: true,
+            lunar: None,
             welcomed: false,
             updates: true,
             installs: true,
