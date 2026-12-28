@@ -10,7 +10,7 @@ those who use Smooth: what they will notice, in plain words.
 - The GitHub panel shows your projects kept with Git: the branch, how many files changed, and how many commits wait to be pushed or pulled. A
   click opens the folder, and the button next to it opens a terminal there. Smooth looks into the usual folders and where Claude Code worked;
   add others under Settings → Weather and accounts. It only looks, and only while the panel is open. How far the server is, is what Git knew the
-  last time it was asked.
+  last time it was asked. Of a project whose own settings could start programs, only the name is shown.
 - The same panel lists your open pull requests and those that wait for your review, with their checks. The GitHub island shows how many need
   you. This is off until you switch it on, and needs [GitHub CLI](https://cli.github.com), signed in. Smooth never sees your password or token.
 

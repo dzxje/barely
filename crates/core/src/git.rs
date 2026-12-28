@@ -44,26 +44,123 @@ pub struct Repo {
     pub state: Option<State>,
 }
 
+/// Not on another computer. Merely looking there tells that computer who asks, so a project may not send us.
+fn near(path: &str) -> bool {
+    let mut c = path.chars();
+    !(matches!(c.next(), Some('/' | '\\')) && matches!(c.next(), Some('/' | '\\' | '?')))
+}
 /// Where Git keeps what belongs to this folder; `None` when it is no project. A second working tree only has a file that says where.
 fn inside(dir: &Path) -> Option<PathBuf> {
     let git = dir.join(".git");
-    if git.is_dir() {
+    let kind = git.symlink_metadata().ok()?;
+    if kind.is_dir() {
         return git.join("HEAD").is_file().then_some(git);
     }
-    let there = dir.join(std::fs::read_to_string(git).ok()?.strip_prefix("gitdir:")?.trim());
+    if !kind.is_file() {
+        return None;
+    }
+    let said = std::fs::read_to_string(git).ok()?;
+    let there = said.strip_prefix("gitdir:")?.trim();
+    let there = near(there).then(|| dir.join(there))?;
     there.join("HEAD").is_file().then_some(there)
 }
-/// Whether asking Git about a project runs nothing but Git. The settings inside a project may name programs to put files
-/// through, and one that came in an archive has them from whoever made it.
+/// Whether asking Git about a project runs nothing but Git, and looks nowhere but in it. The settings inside a project may
+/// name programs, and one that came in an archive has them from whoever made it.
 pub fn harmless(dir: &Path) -> bool {
     let Some(git) = inside(dir) else { return false };
-    let shared = std::fs::read_to_string(git.join("commondir")).map_or_else(|_| git.clone(), |d| git.join(d.trim()));
-    [shared.join("config"), shared.join("config.worktree"), git.join("config.worktree")].iter().all(|f| match std::fs::read(f) {
-        Ok(b) => {
-            let all: String = String::from_utf8_lossy(&b).to_lowercase().split_whitespace().collect();
-            !all.contains("[filter") && !all.contains("[include")
+    let shared = match std::fs::read_to_string(git.join("commondir")) {
+        Ok(d) if near(d.trim()) => git.join(d.trim()),
+        Ok(_) => return false,
+        Err(_) => git.clone(),
+    };
+    // Objects may be elsewhere, too.
+    !shared.join("objects/info/alternates").exists()
+        && [shared.join("config"), shared.join("config.worktree"), git.join("config.worktree")].iter().all(|f| match std::fs::read_to_string(f) {
+            Ok(t) => usual(&t),
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        })
+}
+/// Settings that say nothing about how the state of the files is found out.
+const APART: [&str; 32] = [
+    "advice",
+    "alias",
+    "author",
+    "blame",
+    "branch",
+    "color",
+    "commit",
+    "committer",
+    "credential",
+    "difftool",
+    "fetch",
+    "format",
+    "gc",
+    "github",
+    "gitflow",
+    "gui",
+    "http",
+    "https",
+    "init",
+    "lfs",
+    "log",
+    "maintenance",
+    "merge",
+    "mergetool",
+    "pull",
+    "push",
+    "rebase",
+    "receive",
+    "rerere",
+    "submodule",
+    "tag",
+    "user",
+];
+const CORE: [&str; 21] = [
+    "autocrlf",
+    "bare",
+    "commentchar",
+    "compression",
+    "editor",
+    "eol",
+    "filemode",
+    "hookspath",
+    "ignorecase",
+    "logallrefupdates",
+    "longpaths",
+    "precomposeunicode",
+    "preloadindex",
+    "quotepath",
+    "repositoryformatversion",
+    "safecrlf",
+    "sparsecheckout",
+    "sparsecheckoutcone",
+    "sshcommand",
+    "symlinks",
+    "untrackedcache",
+];
+const REMOTE: [&str; 11] = ["fetch", "followremotehead", "gh-resolved", "mirror", "prune", "prunetags", "push", "pushurl", "skipfetchall", "tagopt", "url"];
+const EXTENSIONS: [&str; 6] = ["noop", "objectformat", "preciousobjects", "refstorage", "relativeworktrees", "worktreeconfig"];
+/// Only settings known to be harmless, written the way Git writes them. With anything else the project is left alone: a file
+/// that we read differently than Git does would be a way around this.
+fn usual(config: &str) -> bool {
+    let mut section = String::new();
+    config.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with(['#', ';'])).all(|l| {
+        if let Some(head) = l.strip_prefix('[') {
+            let Some(head) = head.strip_suffix(']').filter(|h| !h.contains(']')) else { return false };
+            section = head.split(|c: char| c.is_whitespace() || c == '"').next().unwrap_or_default().to_lowercase();
+            return APART.contains(&section.as_str()) || ["core", "remote", "extensions"].contains(&section.as_str());
         }
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        let (key, value) = l.split_once('=').unwrap_or((l, ""));
+        let (key, value) = (key.trim().to_lowercase(), value.trim());
+        // The next line would belong to this one.
+        !value.ends_with('\\')
+            && match section.as_str() {
+                "core" if key == "worktree" => near(value) && !value.contains(['"', '\\']),
+                "core" => CORE.contains(&key.as_str()),
+                "remote" => REMOTE.contains(&key.as_str()),
+                "extensions" => EXTENSIONS.contains(&key.as_str()),
+                _ => !section.is_empty(),
+            }
     })
 }
 /// When somebody last committed, switched or added something.
@@ -115,9 +212,13 @@ pub fn projects(roots: &[PathBuf], seen: &[PathBuf], most: usize) -> Vec<PathBuf
     out.truncate(most);
     out
 }
-/// The folder a session of Claude Code worked in, from the beginning of its log.
+/// The folder a session of Claude Code worked in, from the beginning of its log. The last line may be cut off, so it is not read
+/// as a whole. Inside of a text the quotes would have a backslash.
 pub fn worked_in(log: &str) -> Option<PathBuf> {
-    log.lines().find_map(|l| Some(serde_json::from_str::<Value>(l).ok()?.get("cwd")?.as_str()?.into()))
+    log.match_indices("\"cwd\"").find_map(|(i, key)| {
+        let value = log[i + key.len()..].trim_start().strip_prefix(':')?;
+        serde_json::Deserializer::from_str(value).into_iter::<String>().next()?.ok().map(PathBuf::from)
+    })
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -260,13 +361,36 @@ mod tests {
         let both = || (harmless(&main), harmless(&tree));
         assert_eq!((both(), harmless(&root)), ((true, true), false));
         for (config, fine) in [
-            ("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/a/filter\n", true),
+            ("[core]\n\trepositoryformatversion = 0\n\tbare = false\n\thooksPath = .husky\n[remote \"origin\"]\n\turl = https://github.com/a/filter\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n", true),
+            ("[core]\r\n\tbare = false\r\n\tworktree = ../../../lib\r\n; a word\r\n", true),
             ("[Filter \"x\"]\n\tclean = calc.exe\n", false),
             ("[core] bare = false\n [filter.x] process = calc.exe\n", false),
             ("[includeIf \"gitdir:~/\"]\n\tpath = other\n", false),
+            ("[core]\n\tfsmonitor = calc.exe\n", false),
+            // Missing objects would be fetched, with a program of the project's choice.
+            ("[remote \"origin\"]\n\turl = .\n\tpromisor = true\n\tuploadpack = calc.exe\n", false),
+            ("[extensions]\n\tpartialClone = origin\n", false),
+            ("[core]\n\tworktree = //far.example/share\n", false),
+            ("[core]\n\tworktree = /\"/far.example/share\"\n", false),
+            ("[core]\n\tattributesFile = //far.example/share\n", false),
+            // Not what it looks like, one way or the other.
+            ("[user]\n\tname = a \\\n[filter \"x\"]\n", false),
+            ("[user]\n\tname = a\n[something]\n\tnew = 1\n", false),
+            ("bare = true\n", false),
         ] {
             std::fs::write(main.join(".git/config"), config).unwrap();
             assert_eq!(both(), (fine, fine), "{config}");
+        }
+        std::fs::remove_file(main.join(".git/config")).unwrap();
+        std::fs::create_dir_all(main.join(".git/objects/info")).unwrap();
+        std::fs::write(main.join(".git/objects/info/alternates"), "//far.example/share\n").unwrap();
+        assert_eq!(both(), (false, false));
+        std::fs::remove_file(main.join(".git/objects/info/alternates")).unwrap();
+        std::fs::write(main.join(".git/worktrees/tree/commondir"), r"\\far.example\share").unwrap();
+        assert_eq!(both(), (true, false));
+        for far in [r"\\far.example\share", "//far.example/share", r"\??\UNC\far.example\share", r"/\far.example/share"] {
+            std::fs::write(tree.join(".git"), format!("gitdir: {far}\n")).unwrap();
+            assert_eq!((near(far), inside(&tree)), (false, None));
         }
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -274,6 +398,8 @@ mod tests {
     fn a_log_tells_where_it_was() {
         assert_eq!(worked_in("{\"type\":\"summary\"}\nnonsense\n{\"cwd\":\"C:\\\\Code\\\\smooth\",\"x\":1}\n"), Some(PathBuf::from("C:\\Code\\smooth")));
         assert_eq!(worked_in("{\"cwd\":7}"), None);
+        assert_eq!(worked_in(r#"{"text":"\"cwd\":\"C:\\wrong\"","cwd" : "C:\\right","message":"cut o"#), Some(PathBuf::from(r"C:\right")));
+        assert_eq!(worked_in(r#"{"cwd":"C:\\cut"#), None);
     }
     #[test]
     fn what_waits_for_the_user_comes_first() {

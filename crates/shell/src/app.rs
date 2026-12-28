@@ -1416,9 +1416,12 @@ impl App {
                     self.dirty |= topic::AGENDA | topic::VIEW;
                 }
             }
-            Msg::Projects(p) => {
+            Msg::Projects(p, folders) => {
                 self.busy.0 = false;
-                if self.st.projects != p {
+                if folders != self.st.cfg.feeds.folders {
+                    // Others were chosen in the meantime.
+                    self.after(Tick::Projects, 0);
+                } else if self.st.projects != p {
                     self.st.projects = p;
                     self.dirty |= topic::GITHUB;
                 }

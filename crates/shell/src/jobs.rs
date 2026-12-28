@@ -65,7 +65,8 @@ pub enum Msg {
     /// What is in the linked calendars, how each of them is, and which round of asking that was.
     Events(Vec<Event>, Vec<Linked>, u64),
     Github(Vec<(Date, u8, u32)>),
-    Projects(Projects),
+    /// And the folders that were looked into for them besides the usual ones.
+    Projects(Projects, Vec<String>),
     Pulls(Pulls),
     /// A folder with projects in it was chosen.
     ChosenFolder(String),
@@ -570,17 +571,18 @@ pub enum Projects {
 }
 /// More than that nobody has open at once.
 const PROJECTS: usize = 8;
-/// Where people keep their projects, in their own folder.
-const USUAL: [&str; 12] = [r"source\repos", "repos", "projects", "code", "dev", "git", "src", "workspace", "github", r"Documents\GitHub", r"Documents\projects", "Desktop"];
+/// Where people keep their projects, in their own folder. Not where downloads are unpacked.
+const USUAL: [&str; 11] = [r"source\repos", "repos", "projects", "code", "dev", "git", "src", "workspace", "github", r"Documents\GitHub", r"Documents\projects"];
 
 /// Looks for projects and asks Git about each. Nothing leaves this computer: how far the server is, is what Git knew last.
 pub fn projects(link: &Link, folders: &[String]) {
-    let (link, mut roots) = (link.clone(), folders.iter().map(PathBuf::from).collect::<Vec<_>>());
+    let (link, folders) = (link.clone(), folders.to_vec());
     thread("projects", move || {
+        let mut roots: Vec<_> = folders.iter().map(PathBuf::from).collect();
         if let Some(home) = std::env::var_os("USERPROFILE") {
             roots.extend(USUAL.iter().map(|d| PathBuf::from(&home).join(d)));
         }
-        link.send(Msg::Projects(projects_in(&roots, &worked_in())));
+        link.send(Msg::Projects(projects_in(&roots, &worked_in()), folders));
     });
 }
 fn projects_in(roots: &[PathBuf], seen: &[PathBuf]) -> Projects {
@@ -595,7 +597,7 @@ fn projects_in(roots: &[PathBuf], seen: &[PathBuf]) -> Projects {
         }
         // Only looking: no locks, no questions, and nothing the project names for watching its files. Nor into the
         // projects inside it, which have settings of their own.
-        c.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").args(["-c", "core.fsmonitor=false", "-C"]).arg(&path);
+        c.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_NO_LAZY_FETCH", "1").env("GIT_TERMINAL_PROMPT", "0").args(["-c", "core.fsmonitor=false", "-C"]).arg(&path);
         c.args(["status", "--porcelain=v2", "--branch", "--ignore-submodules=dirty"]);
         let said = os::util::output_of(&mut c, Duration::from_secs(5)).filter(|o| o.1);
         git::Repo { name, state: said.and_then(|o| git::state(&o.0)), path }
