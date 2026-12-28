@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.0-vi.6
+
+### New
+
+- The GitHub panel shows your projects kept with Git: the branch, how many files changed, and how many commits wait to be pushed or pulled. A
+  click opens the folder, and the button next to it opens a terminal there. Smooth looks into the usual folders and where Claude Code worked;
+  add others under Settings → Weather and accounts. It only looks, and only while the panel is open. How far the server is, is what Git knew the
+  last time it was asked.
+- The same panel lists your open pull requests and those that wait for your review, with their checks. The GitHub island shows how many need
+  you. This is off until you switch it on, and needs [GitHub CLI](https://cli.github.com), signed in. Smooth never sees your password or token.
+
 ## 0.6.0-vi.5
 
 This version brings everything new in Smooth 0.6.0 by [fursonek](https://github.com/fursonek/smooth) and more than fifty contributors. Everything

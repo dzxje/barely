@@ -92,6 +92,11 @@ fn look(dir: &Path, depth: usize, left: &mut usize, out: &mut Vec<PathBuf>) {
         }
     }
 }
+/// The same folder, however its name is written.
+fn same(a: &Path, b: &Path) -> bool {
+    let parts = |p: &Path| p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>();
+    parts(a) == parts(b)
+}
 /// The projects used last. `roots`: folders to look into, two levels deep. `seen`: folders somebody has worked in, which may lie inside a project.
 pub fn projects(roots: &[PathBuf], seen: &[PathBuf], most: usize) -> Vec<PathBuf> {
     let (mut all, mut left) = (vec![], FOLDERS);
@@ -103,8 +108,7 @@ pub fn projects(roots: &[PathBuf], seen: &[PathBuf], most: usize) -> Vec<PathBuf
     dated.sort_by(|a, b| b.cmp(a));
     let mut out: Vec<PathBuf> = vec![];
     for (_, p) in dated {
-        let same = |o: &PathBuf| o.to_string_lossy().to_lowercase() == p.to_string_lossy().to_lowercase();
-        if !out.iter().any(same) {
+        if !out.iter().any(|o| same(o, &p)) {
             out.push(p);
         }
     }

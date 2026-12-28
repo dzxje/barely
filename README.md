@@ -88,6 +88,12 @@ How much of your Claude, Codex and Antigravity plans (which include Gemini) is l
 use Claude Code, switch on its alerts under *Settings → Notifications*: Smooth then tells you when a session waits for your answer or is
 done, and a click brings you to its window. This adds a few lines to the settings of Claude Code, which switching it off removes.
 
+### Your projects and pull requests
+
+The GitHub panel lists the projects on this PC that are kept with Git: the branch, what changed, what waits to be pushed or pulled. With
+[GitHub CLI](https://cli.github.com) it also lists your pull requests and those that wait for your review, and the bar counts the ones that
+need you. A click opens the folder or the page. Smooth only looks; it never commits, pushes or pulls.
+
 ### Shortcuts of your own
 
 Give 25 functions the keys you like, for example <kbd>Ctrl</kbd>+<kbd>M</kbd> to mute the microphone from any window.
@@ -180,13 +186,14 @@ Smooth has no account and sends no usage statistics. These parts use the network
 |---|---|
 | Weather | The place you search for and its coordinates, to Open-Meteo |
 | GitHub activity | The user name you enter, to GitHub |
+| Pull requests | A question about yours, sent to GitHub by `gh` with your own sign-in |
 | Calendars | A request to each iCal address you add |
 | Notion | Your token, to Notion; on your computer it is kept encrypted |
 | AI limits | `claude` and `agy` ask Anthropic and Google themselves, with their own sign-in, which Smooth never reads. **This is on by default** if you have those programs; turn it off under Settings → AI limits |
 | Limits of your own | A request to each `https://` address you add |
 
-To notice when you reach a limit, Smooth also reads the end of the session logs of Claude Code and Codex. That stays on your computer,
-as do the clipboard list, your to-dos and your screen time.
+To notice when you reach a limit, Smooth also reads the end of the session logs of Claude Code and Codex, and their beginning to find the
+folders of your projects (Claude Code only). That stays on your computer, as do the clipboard list, your to-dos and your screen time.
 
 Login codes from notifications are never written to the disk unless you pin one, and are gone when Smooth closes.
 
