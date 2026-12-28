@@ -13,8 +13,8 @@ those who use Smooth: what they will notice, in plain words.
 
 ### Fixed
 
-- Login codes from notifications are no longer written to the disk, unless you pin one. Those that older versions kept there are removed at the
-  first start.
+- Login codes from notifications are no longer written to the disk, unless you pin one, also when you copy the code from the message yourself.
+  Those that older versions kept there are removed at the first start.
 
 ## 0.5.0-vi.3
 
