@@ -54,7 +54,7 @@ fn look(a: Aid) -> (char, &'static str) {
 
 #[test]
 fn animations_alone_do_not_light_the_tile() {
-    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None };
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
     let mut st = State::new(Default::default(), look);
     st.aids = vec![(Aid::Animations, true), (Aid::Magnifier, false)];
     assert!(!lit(&st));

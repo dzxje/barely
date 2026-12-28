@@ -24,7 +24,7 @@ mod views;
 mod win;
 mod window;
 
-use smooth_core::config::{Config, Lang};
+use smooth_core::config::Config;
 use smooth_platform::{taskbar, util};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
@@ -58,8 +58,8 @@ fn main() {
     };
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     // Windows decides until the settings are read; the questions of the installer come without that.
-    let chosen = if matches!(first, "--install" | "--uninstall") { Config::load(&app::file("config.toml")).general.language } else { Lang::Auto };
-    smooth_core::i18n::speak(app::tongue(chosen, util::system_look().tongue));
+    let chosen = if matches!(first, "--install" | "--uninstall") { Config::load(&app::file("config.toml")).general.language } else { smooth_core::i18n::AUTO.into() };
+    smooth_core::i18n::set_language(smooth_core::i18n::resolve(&chosen, util::system_look().language));
     match first {
         "" | "--try" => run(first == "--try"),
         "--render" => {
@@ -70,7 +70,6 @@ fn main() {
         }
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
-        taskbar::PLACE => taskbar::place(&args[1..]),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
         "--restore" => taskbar::restore(),
         "--quit" => {

@@ -45,7 +45,7 @@ fn brightness(st: &State, ctx: Ctx) -> Vec<&smooth_platform::power::Screen> {
 
 #[test]
 fn brightness_never_controls_a_different_screen() {
-    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None };
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
     let mut st = State::new(Default::default(), look);
     let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     st.screens.push(smooth_platform::power::Screen { monitor: 2, level: 0.5 });
@@ -263,7 +263,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     if let Some(m) = st.listening().first() {
         // The same as on the bar: a click turns the microphone off and on.
         let off = st.sound.mic == Some(true);
-        let says = if off { tr("Microphone is off").to_string() } else { format!("{} {}", st.app_name(m), tr("is listening")) };
+        let says = if off { tr("Microphone is off").to_string() } else { tr("{} is listening").replace("{}", &st.app_name(m)) };
         if st.sound.mic.is_some() {
             let wide = (ui.p.measure(&says, 12.5, 400) + 46.0).min(foot.w);
             let s = ui.spot(rect(foot.x - 8.0, foot.y, wide, foot.h), &says, 11.0, Act::MicMute(!off));
@@ -275,8 +275,8 @@ fn main(ui: &mut Ui, mut a: Rect) {
     } else if let Some(b) = &st.battery {
         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, c.text);
         foot.cut_left(6.0);
-        let left = b.minutes.map(|m| format!(" · {}", smooth_core::date::span(m as i64 * 60))).unwrap_or_default();
-        ui.text(&format!("{}%{left}", b.percent), foot, 12.5, 400, c.dim);
+        let left = b.minutes.map(|m| format!(" · {}", smooth_core::i18n::span(m as i64 * 60))).unwrap_or_default();
+        ui.text(&(smooth_core::i18n::percent(b.percent) + &left), foot, 12.5, 400, c.dim);
     }
 }
 
@@ -330,7 +330,16 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.wifi.unwrap_or(false);
     head(ui, &mut a, "Wi-Fi", st.net.wifi.map(|on| (on, Act::Wifi(!on))));
-    let foot = a.cut_bottom(36.0);
+    let mut foot = a.cut_bottom(36.0);
+    if on {
+        let refresh = foot.cut_left(132.0);
+        foot.cut_left(8.0);
+        if st.net.scanning {
+            ui.button(refresh, None, tr("Refreshing…"), Kind::Quiet, Act::None).glow = None;
+        } else {
+            ui.button(refresh, Some(g::REFRESH), tr("Refresh"), Kind::Normal, Act::RefreshWifi);
+        }
+    }
     ui.button(foot, None, tr("Network settings"), Kind::Normal, Act::Url("ms-settings:network-wifi".into()));
     a.cut_bottom(10.0);
     if !on {
@@ -545,7 +554,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
                 r.cut_left(12.0);
                 if let Some(b) = d.battery {
-                    ui.right(&format!("{b}%"), r.cut_right(44.0), 12.5, 600, c.dim);
+                    ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, c.dim);
                 }
                 let (sub, col) = match () {
                     _ if st.net.joining.as_deref() == Some(&d.name) => (if d.connected { tr("Disconnecting…") } else { tr("Connecting…") }, c.dim),
@@ -654,7 +663,7 @@ mod tests {
 
     #[test]
     fn mixer_keeps_volume_and_tray_in_place() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let closed = size(&st, ctx, Quick::Main);

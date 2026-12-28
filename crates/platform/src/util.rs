@@ -1,5 +1,4 @@
 //! Small helpers shared by the other modules.
-use smooth_core::i18n::Tongue;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::*;
@@ -169,6 +168,11 @@ pub fn short_path(p: &std::path::Path) -> String {
     }
 }
 
+/// Whether decimals are written with a comma, as the region settings of Windows have it.
+pub fn decimal_comma() -> bool {
+    reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sDecimal").is_some_and(|d| d == ",")
+}
+
 /// Choices the user made in Windows that the shell follows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SystemLook {
@@ -176,30 +180,38 @@ pub struct SystemLook {
     pub transparency: bool,
     pub animations: bool,
     pub h24: bool,
-    pub tongue: Tongue,
+    /// The language Windows is in, one of `i18n::locales`.
+    pub language: &'static str,
     /// The accent colour of Windows as `0xrrggbb`. Programs with moving wallpapers can keep it in step with the picture.
     pub accent: Option<u32>,
+}
+/// The language Windows shows itself in, such as `pl-PL`. The region is set on its own there and says nothing about it.
+fn ui_language() -> String {
+    language_name(unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() })
+}
+fn language_name(id: u16) -> String {
+    let mut name = [0u16; 85];
+    unsafe { windows::Win32::Globalization::LCIDToLocaleName(id as u32, Some(&mut name), 0) };
+    text(&name)
+}
+/// The languages of the keyboards the user can switch between.
+pub fn typed_languages() -> Vec<String> {
+    let mut all = [windows::Win32::UI::Input::KeyboardAndMouse::HKL::default(); 32];
+    let n = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(Some(&mut all)) };
+    all.iter().take(n.max(0) as usize).map(|k| language_name(k.0 as usize as u16)).collect()
 }
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {
         let mut anim = BOOL(1);
         let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut anim as *mut _ as _), Default::default());
-        let mut lang = [0u16; 85];
-        windows::Win32::Globalization::GetUserDefaultLocaleName(&mut lang);
         let h24 = reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sShortTime").is_none_or(|f| f.contains('H'));
-        let shown = windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff;
-        let is = |id: u16, name: &str| shown == id || text(&lang).starts_with(name);
         SystemLook {
             dark: reg_u32(HKEY_CURRENT_USER, P, "SystemUsesLightTheme") != Some(1),
             transparency: reg_u32(HKEY_CURRENT_USER, P, "EnableTransparency") != Some(0),
             animations: anim.as_bool(),
             h24,
-            tongue: match () {
-                _ if is(0x15, "pl") => Tongue::Polish,
-                _ if is(0x2a, "vi") => Tongue::Vietnamese,
-                _ => Tongue::English,
-            },
+            language: smooth_core::i18n::detect(&ui_language()),
             // Kept as 0xaabbggrr.
             accent: reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor").map(|c| c.swap_bytes() >> 8),
         }
@@ -283,10 +295,17 @@ pub fn reveal(path: &str) {
     run("explorer.exe", &format!("/select,\"{path}\""), false);
 }
 
-/// Ask Windows for the right to bring a window forward. It is granted to whoever sent the last input.
-pub fn earn_foreground() {
+/// Bring a window to the front and give it the keyboard.
+pub fn foreground(w: HWND) {
     unsafe {
-        SendInput(&[INPUT { r#type: INPUT_MOUSE, ..Default::default() }], size_of::<INPUT>() as i32);
+        // Windows grants the right to do so to whoever sent the last input. While some games run it takes no input from
+        // programs; then only the way Alt+Tab goes is open.
+        let nothing = [INPUT { r#type: INPUT_MOUSE, ..Default::default() }];
+        if SendInput(&nothing, size_of::<INPUT>() as i32) == 1 {
+            let _ = SetForegroundWindow(w);
+        } else {
+            SwitchToThisWindow(w, true);
+        }
     }
 }
 
@@ -480,6 +499,11 @@ mod tests {
         assert!(!shut.windows(4).any(|w| w == b"ntn_"));
         assert_eq!(unseal(&shut).as_deref(), Some(&secret[..]));
         assert_eq!(unseal(b"something else"), None);
+    }
+    #[test]
+    fn knows_the_language_of_windows() {
+        let name = super::ui_language();
+        assert!(name.len() >= 2 && name.is_ascii(), "{name}");
     }
     #[test]
     fn sums() {

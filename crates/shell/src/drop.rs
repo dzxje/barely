@@ -6,7 +6,6 @@ use std::cell::Cell;
 use std::sync::atomic::Ordering::Relaxed;
 use windows::core::*;
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
@@ -44,13 +43,6 @@ fn text(d: &IDataObject) -> Option<String> {
 }
 
 impl Target {
-    fn over(&self, pt: &POINTL) -> (i32, i32) {
-        let mut p = POINT { x: pt.x, y: pt.y };
-        unsafe {
-            let _ = ScreenToClient(hwnd(self.win), &mut p);
-        }
-        (p.x, p.y)
-    }
     fn effect(&self) -> DROPEFFECT {
         if self.good.get() {
             DROPEFFECT_COPY
@@ -71,7 +63,7 @@ impl IDropTarget_Impl for Target_Impl {
             }
         }
         if self.good.get() {
-            push(Ev::Drag(self.win, Some(self.over(pt)), self.files.get()));
+            push(Ev::Drag(self.win, Some((pt.x, pt.y)), self.files.get()));
         }
         Ok(())
     }
@@ -83,7 +75,7 @@ impl IDropTarget_Impl for Target_Impl {
             }
         }
         if self.good.get() {
-            push(Ev::Drag(self.win, Some(self.over(pt)), self.files.get()));
+            push(Ev::Drag(self.win, Some((pt.x, pt.y)), self.files.get()));
         }
         Ok(())
     }
@@ -108,7 +100,7 @@ impl IDropTarget_Impl for Target_Impl {
             }
             let f = files(d);
             let t = if f.is_empty() { text(d) } else { None };
-            push(Ev::Drop(self.win, self.over(pt), f, t));
+            push(Ev::Drop(self.win, (pt.x, pt.y), f, t));
         }
         Ok(())
     }

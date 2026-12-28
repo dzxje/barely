@@ -3,6 +3,52 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.0-vi.5
+
+This version brings everything new in Smooth 0.6.0 by [fursonek](https://github.com/fursonek/smooth) and more than fifty contributors. Everything
+this copy had before is still here.
+
+### New
+
+- Smooth speaks 16 languages. This copy still starts in Vietnamese; the choice is under Settings → General. Texts only this copy has are in
+  English in the other new languages.
+- A button in the corner shows the desktop, and a second click brings your windows back. Turn on "Show desktop" under Settings → Bar →
+  Islands.
+- Win and Alt+Tab can open Smooth in full-screen games too. They follow what you chose under Settings → Shortcuts.
+- Win+N opens the notifications, Win+Ctrl+V the volume of each app, and Ctrl+Esc opens Start.
+- The clipboard list has a button that clears everything you did not keep, and buttons to copy, keep and delete on the chosen row.
+- The limits of Claude can come from the Claude app, without Claude Code.
+- A click on the cover or the title of a song opens its player.
+- Alt+Tab shows a picture of minimized windows.
+- The list of Wi-Fi networks has a button to look again.
+- Every download comes with a checksum and a proof that it was built from the public code.
+
+### Better
+
+- Notifications are read only while something shows them, and only when there are new ones.
+- The bars of the player follow the music, also when it is quiet or plays on another output.
+- Live wallpapers keep moving while a panel is open.
+- Panels leave the disks and the power settings alone until something shows them, so they open faster.
+- Search finds names with more accents without typing them.
+- Removing Smooth leaves nothing behind that it added elsewhere.
+
+### Fixed
+
+- The Start menu of Windows should no longer open together with ours, which happened with some games and next to PowerToys.
+- Start opens only when Win was pressed alone, not after a longer shortcut.
+- The taskbar of Windows hides also when Smooth starts before it, and icons in the background come back after Explorer has restarted.
+- The bar stays while the menu of an icon in the background is open.
+- Notifications of Windows make their sound again.
+- Smooth joins WPA3 and older WPA networks, and keeps a saved network when joining fails.
+- The brightness of a laptop screen is right on battery, and quick settings notice the charger and waking up.
+- Previews of windows come back after the graphics driver was reset.
+- Cleared notifications stay cleared.
+- Events that repeat once a quarter, every two weeks or on extra dates show on the right days.
+- The calculator reads 5,000 as five thousand, and a price is no longer taken for a time.
+
+The whole list, with the names of everyone who helped, is in the
+[release of the original](https://github.com/fursonek/smooth/releases/tag/v0.6.0).
+
 ## 0.5.0-vi.4
 
 ### New

@@ -13,7 +13,7 @@
 <p align="center"><sub>Taken on a real computer. App icons, the song, the clipboard and device names are covered.</sub></p>
 
 > [!NOTE]
-> This is a personal, modified copy of [fursonek/smooth](https://github.com/fursonek/smooth), based on version 0.5.0. It is not an official
+> This is a personal, modified copy of [fursonek/smooth](https://github.com/fursonek/smooth), based on version 0.6.0. It is not an official
 > build. The idea and most of the code are the original author's: see [Sources and credits](#sources-and-credits).
 
 ## Why it exists
@@ -25,7 +25,7 @@ window: sound in one place, Bluetooth in another, the calendar in a third. This 
 - **Everything should be one click away.** Music, calendar, to-dos, clipboard, microphone and wireless displays, without opening five windows.
 - **AI has limits.** If you work with Claude, or with Gemini in Antigravity, you see how much is left before it runs out, and Smooth
   can tell you when Claude Code needs you.
-- **It should speak Vietnamese.** The original comes in English and Polish. This copy adds Vietnamese, everywhere.
+- **It should speak Vietnamese first.** Everything in this copy is in Vietnamese, with the lunar calendar and dates typed the Vietnamese way.
 
 ## Is it for you?
 
@@ -48,7 +48,8 @@ height, spacing and roundness, and choose whether the bar is on every screen and
 ### A pill that tells you what matters now
 
 The pill in the middle shows the song that is playing, a running timer, the next event, a new message or a login code to copy. A click turns
-it into the **home panel**: player, timer and focus mode, the last things you copied, to-dos, notifications and calendar.
+it into the **home panel**: player, timer and focus mode, the last things you copied, to-dos, notifications and calendar, with the lunar date
+below every day.
 
 *What you gain:* one look instead of four apps.
 
@@ -107,7 +108,7 @@ You need **Windows 11, 64-bit**. No installation and no administrator rights.
 3. Not for you? `.\smooth.exe --quit` ends it. Like it? `.\smooth.exe --install` copies it to your programs, adds it to the Start menu, and
    starts it for real, in place of the Windows taskbar.
 
-It starts in Vietnamese; the language is the first thing in its settings. [Getting started](docs/GETTING-STARTED.md) shows every step, also
+It starts in Vietnamese; the language, one of 16, is under *Settings → General*. [Getting started](docs/GETTING-STARTED.md) shows every step, also
 what to do when Windows warns about the file.
 
 | Command | What it does |
@@ -123,9 +124,11 @@ what to do when Windows warns about the file.
 
 | Keys | What they do |
 |---|---|
-| <kbd>Win</kbd>, <kbd>Win</kbd>+<kbd>S</kbd>, <kbd>Win</kbd>+<kbd>Q</kbd> | Start and search |
+| <kbd>Win</kbd>, <kbd>Ctrl</kbd>+<kbd>Esc</kbd>, <kbd>Win</kbd>+<kbd>S</kbd>, <kbd>Win</kbd>+<kbd>Q</kbd> | Start and search |
 | <kbd>Win</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | That app on the bar; with <kbd>Shift</kbd> a new window |
 | <kbd>Win</kbd>+<kbd>A</kbd> | Quick settings |
+| <kbd>Win</kbd>+<kbd>N</kbd> | Notifications |
+| <kbd>Win</kbd>+<kbd>Ctrl</kbd>+<kbd>V</kbd> | Volume of each app, and where the sound goes |
 | <kbd>Win</kbd>+<kbd>B</kbd> | Apps in the background |
 | <kbd>Win</kbd>+<kbd>V</kbd> | What you copied |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | Switch windows; type to filter |
@@ -142,7 +145,7 @@ missing, run `smooth.exe --restore`.
 about 3 % of one processor core. That comes on top of the Windows taskbar, which keeps running.
 
 **Why does Windows warn me?** The program is not signed, as a certificate costs money. The source is all here, and each release shows the
-SHA-256 of its file.
+SHA-256 of its file and, from 0.6.0-vi.5 on, proves that GitHub built it from this code (`gh attestation verify smooth.exe -R dzxje/smooth`).
 
 **Does it update itself?** Yes, from 0.5.0-vi.3 on. It asks GitHub a few times a day, checks what it downloads, and puts it in place while you
 are away from the computer. If the new version does not start, the old one comes back. You can switch this off under *Settings → About*.
@@ -156,8 +159,8 @@ Older copies have to be replaced by hand once.
 **Calendars** (Settings → Calendars): paste the iCal address of a calendar (in Google Calendar, the *secret address in iCal format*),
 or enter a Notion integration token.
 
-**AI limits** (Settings → AI limits): Smooth asks the `claude` and `agy` programs on your computer, and reads the numbers Codex and
-T3 Code leave there. You can also add a JSON file or an `https://` address of your own:
+**AI limits** (Settings → AI limits): Smooth asks the `claude` and `agy` programs on your computer, and reads the numbers the Claude
+app, Codex and T3 Code leave there. You can also add a JSON file or an `https://` address of your own:
 
 ```json
 {
@@ -202,9 +205,9 @@ folder: a secret calendar address lets anyone who has it read the calendar.
 ## What differs from the original
 
 Already in the original: the bar of islands, the pill, Start, Alt+Tab with live windows, quick settings, the clipboard list, the player, iCal
-calendars, AI limits read from Claude Code, Codex and T3 Code, the glass and the movement.
+calendars, AI limits read from Claude, Codex and T3 Code, 16 languages, the glass and the movement.
 
-Changed or added here: Vietnamese; the Vietnamese lunar calendar; smaller islands with their own height, spacing and roundness, and one island for processor, memory and
+Changed or added here: Vietnamese first, with events typed in Vietnamese; the Vietnamese lunar calendar; smaller islands with their own height, spacing and roundness, and one island for processor, memory and
 disks; a more compact search; Notion calendars and reminders; panels for casting, Bluetooth pairing, night light and accessibility; screen,
 sleep and lid settings in the power panel; the microphone switch; keep awake; shortcuts of your own; limits of Antigravity and self-updating ones of Claude Code, with alerts; settings that
 can be moved and minimised; less memory after panels close; a new logo; updates that install themselves.
@@ -235,7 +238,7 @@ most of the code here are theirs. If you like Smooth, please star and support [t
 | | |
 |---|---|
 | Original project | <https://github.com/fursonek/smooth> |
-| Based on | Version 0.5.0, commit [`54532c4`](https://github.com/fursonek/smooth/commit/54532c464760170e32c128003fa35e560bff170e) (25 December 2026) |
+| Based on | Version 0.6.0, commit [`f8599a8`](https://github.com/fursonek/smooth/commit/f8599a83c7216d11eca02cb884f4af203839281f) (26 December 2026) |
 | Original licence | GNU GPL, version 3 |
 | Modified by | [dzxje](https://github.com/dzxje), since 26 December 2026 |
 | What was changed | [What differs from the original](#what-differs-from-the-original); every line is in the git history |
@@ -243,9 +246,14 @@ most of the code here are theirs. If you like Smooth, please star and support [t
 The git history of the original is kept, so each change still carries the name of its author. These people had contributed code to the
 original up to that commit, by their names in git:
 
-> fursonek, Aaditya Singh, Abirbhav Rajkhowa, Arda Karataş, Daksh Rawat, desmonub, dlndaii, electr0, Jnyananjan Sarkar, juminai,
-> MihCWats, nevzery, Omar A., Sakazux, Samuel M, SIVASAI, Swetank Pritam, tilltus, ulquiorra., uqruu8, Vinayak Raj, VitorAf0nso,
-> W4L0KI, yanexx01, Yash Rawalkar, Yogesh, \_0xCAFEBABE\_, 紗Y
+> fursonek, 23xjzjdfqif123175, 9050nasser, \_0xCAFEBABE\_, Aaditya Singh, aakashmutum, Abirbhav Rajkhowa, ADITYA SINHA, Akash Saladi,
+> Alex, Arda Karataş, Arth, Benoit ZELSMANN, bilal\_dev, BlackSoul1337, CJ, CosmologicalButter, cremedebacuri, D666, Daksh Rawat, Damian
+> Owczarek, Danielxpj, David Dimitriev, DeadforKen, demacrook, desmonub, Diza Dezire, dlndaii, electr0, Francisco Sobral, Gaurav-Rajawat,
+> giorno3247, Gleb, Hasher95, Istiak Ahamed, jeezy, Ji Kunjie, Jnyananjan Sarkar, juminai, KST\_Ghost, ltwpzhg3794-cmyk, luh3o, lunar-me,
+> Max, miguepaintball, MihCWats, MMETehrani, nazunamoe, nevzery, NikolaJyun, Omar A., p4c1f1cu5, pavelsiller, Rudy Mizrahi Celekli,
+> Sakazux, Samuel M, Shizhuo Liu, SIVASAI, Swetank Pritam, SYED AAMAIR SHAREEF AHMED, tilltus, ulquiorra., uqruu8, vijay, Vinayak Raj,
+> VitorAf0nso, Vladimir D., W4L0KI, webtools-dotcom, X1nDi, Xiasts, yanexx01, Yash Rawalkar, Yogesh, Yuvraj Sarvaiya, Zelenák Sándor
+> János, Ángel Quiroz, 紗Y
 
 The current list: [Contributors](https://github.com/fursonek/smooth/graphs/contributors).
 

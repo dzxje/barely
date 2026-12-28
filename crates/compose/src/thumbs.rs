@@ -60,6 +60,26 @@ fn pieces(from: f32, to: f32, time: f32) -> Vec<(f32, [f32; 4])> {
 }
 
 impl Tree {
+    fn new(win: HWND) -> Option<Tree> {
+        unsafe {
+            (|| -> Result<Tree> {
+                let dev: IDCompositionDesktopDevice = DCompositionCreateDevice2(None)?;
+                let _target = dev.CreateTargetForHwnd(win, true)?;
+                let host = dev.CreateVisual()?;
+                _target.SetRoot(&host)?;
+                Ok(Tree { dev, host, _target })
+            })()
+            .ok()
+        }
+    }
+    fn valid(&self) -> bool {
+        unsafe {
+            match self.dev.cast::<IDCompositionDevice>() {
+                Ok(d) => d.CheckDeviceState().is_ok_and(|ok| ok.as_bool()),
+                Err(_) => true,
+            }
+        }
+    }
     fn glide(&self, from: f32, to: f32, time: Duration) -> Result<IDCompositionAnimation> {
         unsafe {
             let a = self.dev.CreateAnimation()?;
@@ -95,10 +115,8 @@ impl Tree {
             let _ = self.host.SetTransform(None);
         }
     }
-    fn commit(&self) {
-        unsafe {
-            let _ = self.dev.Commit();
-        }
+    fn commit(&self) -> bool {
+        unsafe { self.dev.Commit().is_ok() }
     }
 }
 
@@ -108,6 +126,8 @@ pub struct Thumbs {
     shown: Vec<Pic>,
     /// They are on their way out, until then.
     gone: Option<Instant>,
+    /// The last list applied on the current tree, including windows DWM refused to register.
+    wanted: Vec<(isize, Rect)>,
 }
 
 struct Pic {
@@ -121,25 +141,47 @@ struct Pic {
     page: Option<IDCompositionVisual2>,
 }
 
+#[derive(Debug, PartialEq)]
+enum Recovery {
+    /// Committed cleanly, or nothing needed DirectComposition.
+    Done,
+    /// Device failed on first try: drop it, build a fresh one, and try rounded thumbnails again.
+    Rebuild,
+    /// Still failing after a rebuild: drop it and fall back to plain DWM thumbnails.
+    Plain,
+}
+
+fn after_commit(ok: bool, rebuilt: bool) -> Recovery {
+    if ok {
+        Recovery::Done
+    } else if !rebuilt {
+        Recovery::Rebuild
+    } else {
+        Recovery::Plain
+    }
+}
+
+fn settled(tree_valid: bool, wanted: &[(isize, Rect)], list: &[(isize, Rect)]) -> bool {
+    tree_valid && wanted == list
+}
+
 impl Thumbs {
     pub fn new(win: isize) -> Thumbs {
-        let mut t = Thumbs { win: HWND(win as _), tree: None, shown: vec![], gone: None };
+        let mut t = Thumbs { win: HWND(win as _), tree: None, shown: vec![], wanted: vec![], gone: None };
         // Takes a moment, which the first Alt+Tab should not have to wait for.
         t.tree();
         t
     }
+    /// Whether the composition device, if created, is still valid.
+    pub fn healthy(&self) -> bool {
+        self.tree.as_ref().is_none_or(Tree::valid)
+    }
     fn tree(&mut self) -> Option<&Tree> {
+        if !self.healthy() {
+            self.tree = None;
+        }
         if self.tree.is_none() {
-            self.tree = unsafe {
-                (|| -> Result<Tree> {
-                    let dev: IDCompositionDesktopDevice = DCompositionCreateDevice2(None)?;
-                    let _target = dev.CreateTargetForHwnd(self.win, true)?;
-                    let host = dev.CreateVisual()?;
-                    _target.SetRoot(&host)?;
-                    Ok(Tree { dev, host, _target })
-                })()
-                .ok()
-            };
+            self.tree = Tree::new(self.win);
         }
         self.tree.as_ref()
     }
@@ -168,7 +210,7 @@ impl Thumbs {
     }
     /// Whether these are the ones on show, and in their places.
     pub fn are(&self, list: &[(isize, Rect)]) -> bool {
-        self.gone.is_none() && self.shown.len() == list.len() && self.shown.iter().zip(list).all(|(a, b)| a.source == b.0 && a.at == b.1)
+        self.gone.is_none() && settled(self.healthy(), &self.wanted, list)
     }
     pub fn leaving(&self) -> bool {
         self.gone.is_some()
@@ -180,15 +222,45 @@ impl Thumbs {
         }
         self.gone
     }
+    /// Drop the composition device so the next preview builds a fresh one after a display or DWM reset.
+    pub fn recover(&mut self) {
+        self.clear();
+        self.tree = None;
+    }
     /// Show exactly these windows at these places, in pixels of our window. Each is fitted inside its place.
     /// New ones take `fade` to appear.
     pub fn show(&mut self, list: &[(isize, Rect)], radius: f32, fade: Duration) {
         if self.gone.is_some() {
             self.clear();
         }
-        if self.are(list) {
+        if !self.healthy() {
+            self.recover();
+        }
+        if self.wanted == list {
             return;
         }
+        self.apply(list, radius, true, fade);
+        let mut rebuilt = false;
+        loop {
+            let ok = self.tree.as_ref().is_none_or(Tree::commit);
+            match after_commit(ok, rebuilt) {
+                Recovery::Done => break,
+                Recovery::Rebuild => {
+                    rebuilt = true;
+                    self.recover();
+                    self.apply(list, radius, true, fade);
+                }
+                Recovery::Plain => {
+                    self.recover();
+                    self.apply(list, radius, false, fade);
+                    break;
+                }
+            }
+        }
+        self.wanted.clear();
+        self.wanted.extend_from_slice(list);
+    }
+    fn apply(&mut self, list: &[(isize, Rect)], radius: f32, rounded: bool, fade: Duration) {
         let mut old = std::mem::take(&mut self.shown);
         for (source, at) in list {
             // Starting over makes it blink, so one that has only moved is moved. Rounding to whole
@@ -197,7 +269,7 @@ impl Thumbs {
             let pic = match old.iter().position(same) {
                 Some(i) => Some(old.remove(i).moved(*at)),
                 None => {
-                    let pic = self.add(*source, *at, radius);
+                    let pic = self.add(*source, *at, radius, rounded);
                     if let (Some(t), Some(v)) = (&self.tree, pic.as_ref().and_then(|p| p.page.as_ref()).filter(|_| !fade.is_zero())) {
                         let _ = t.fade(v, 0.0, 1.0, fade);
                     }
@@ -209,13 +281,18 @@ impl Thumbs {
         for p in old {
             self.drop_pic(p);
         }
-        if let Some(t) = &self.tree {
-            t.commit();
-        }
+    }
+    /// Whether any of these windows is on show.
+    pub fn any(&self, list: &[(isize, Rect)]) -> bool {
+        self.shown.iter().any(|p| list.iter().any(|l| l.0 == p.source))
     }
     pub fn clear(&mut self) {
         self.gone = None;
+        self.wanted.clear();
         if self.shown.is_empty() {
+            if !self.healthy() {
+                self.tree = None;
+            }
             return;
         }
         for p in std::mem::take(&mut self.shown) {
@@ -223,7 +300,9 @@ impl Thumbs {
         }
         if let Some(t) = &self.tree {
             t.still();
-            t.commit();
+            if !t.valid() || !t.commit() {
+                self.tree = None;
+            }
         }
     }
     fn drop_pic(&self, p: Pic) {
@@ -234,7 +313,7 @@ impl Thumbs {
             }
         }
     }
-    fn add(&mut self, src: isize, at: Rect, radius: f32) -> Option<Pic> {
+    fn add(&mut self, src: isize, at: Rect, radius: f32, rounded: bool) -> Option<Pic> {
         let win = self.win;
         let source = HWND(src as _);
         unsafe {
@@ -249,24 +328,26 @@ impl Thumbs {
             let q = at.center((w * k).round(), (h * k).round());
             let q = rect(q.x.round(), q.y.round(), q.w, q.h);
             let whole = RECT { left: 0, top: 0, right: size.cx, bottom: size.cy };
-            if let (Some(f), Some(t)) = (shared(), self.tree()) {
-                const ENABLE_3D: u32 = 0x400_0000;
-                let p = DWM_THUMBNAIL_PROPERTIES {
-                    dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | ENABLE_3D,
-                    rcDestination: whole,
-                    rcSource: whole,
-                    opacity: 255,
-                    fVisible: true.into(),
-                    ..Default::default()
-                };
-                let (mut v, mut id) = (std::ptr::null_mut(), 0isize);
-                if f(win, source, 2, &p, t.dev.as_raw(), &mut v, &mut id).is_ok() && !v.is_null() {
-                    let v = IUnknown::from_raw(v);
-                    if let Ok(page) = place(t, &v, q, k, (w, h), radius) {
-                        let _ = DwmUnregisterThumbnail(plain);
-                        return Some(Pic { source: src, at, fills: q, k, id, page: Some(page) });
+            if rounded {
+                if let (Some(f), Some(t)) = (shared(), self.tree()) {
+                    const ENABLE_3D: u32 = 0x400_0000;
+                    let p = DWM_THUMBNAIL_PROPERTIES {
+                        dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | ENABLE_3D,
+                        rcDestination: whole,
+                        rcSource: whole,
+                        opacity: 255,
+                        fVisible: true.into(),
+                        ..Default::default()
+                    };
+                    let (mut v, mut id) = (std::ptr::null_mut(), 0isize);
+                    if f(win, source, 2, &p, t.dev.as_raw(), &mut v, &mut id).is_ok() && !v.is_null() {
+                        let v = IUnknown::from_raw(v);
+                        if let Ok(page) = place(t, &v, q, k, (w, h), radius) {
+                            let _ = DwmUnregisterThumbnail(plain);
+                            return Some(Pic { source: src, at, fills: q, k, id, page: Some(page) });
+                        }
+                        let _ = DwmUnregisterThumbnail(id);
                     }
-                    let _ = DwmUnregisterThumbnail(id);
                 }
             }
             let p = Pic { source: src, at, fills: q, k, id: plain, page: None };
@@ -351,5 +432,23 @@ mod tests {
             assert!(at(t * time) >= last - 1e-4, "never back: {t}");
             last = at(t * time);
         }
+    }
+
+    #[test]
+    fn commit_failure_rebuilds_once_then_falls_back_to_plain() {
+        assert_eq!(after_commit(true, false), Recovery::Done);
+        assert_eq!(after_commit(true, true), Recovery::Done);
+        assert_eq!(after_commit(false, false), Recovery::Rebuild);
+        assert_eq!(after_commit(false, true), Recovery::Plain);
+    }
+
+    #[test]
+    fn settled_list_requires_a_healthy_device_and_matching_targets() {
+        let a = [(1, rect(0.0, 0.0, 100.0, 60.0))];
+        let b = [(2, rect(0.0, 0.0, 100.0, 60.0))];
+        assert!(settled(true, &a, &a));
+        assert!(!settled(false, &a, &a), "a lost device must rebuild even for the same list");
+        assert!(!settled(true, &a, &b));
+        assert!(!settled(true, &[], &a));
     }
 }

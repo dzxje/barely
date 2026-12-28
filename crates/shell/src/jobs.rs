@@ -35,6 +35,7 @@ pub enum Msg {
     /// The accessibility aids, and whether switching one has worked, if that was asked for.
     Aids(Vec<(os::access::Aid, bool)>, Option<bool>),
     Screens(Vec<os::power::Screen>),
+    Schemes((Option<os::power::Mode>, Vec<os::power::Plan>, bool)),
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
     Tray(os::tray::Event),
@@ -112,23 +113,23 @@ impl Link {
 }
 
 /// Loads pictures. Windows takes some 35 ms for one icon of a store app, hence several threads.
-pub struct Loader(Sender<String>);
+pub struct Loader(Sender<(String, Option<isize>)>);
 impl Loader {
     pub fn new(link: &Link) -> Loader {
-        let (tx, rx) = channel::<String>();
+        let (tx, rx) = channel::<(String, Option<isize>)>();
         let rx = Arc::new(Mutex::new(rx));
         for _ in 0..4 {
             let (rx, link) = (rx.clone(), link.clone());
             thread("pictures", move || loop {
-                let Ok(key) = rx.lock().unwrap().recv() else { return };
-                let p = crate::icons::load(&key);
+                let Ok((key, window)) = rx.lock().unwrap().recv() else { return };
+                let p = crate::icons::load(&key, window);
                 link.send(Msg::Icon(key, p));
             });
         }
         Loader(tx)
     }
-    pub fn load(&self, key: String) {
-        let _ = self.0.send(key);
+    pub fn load(&self, key: String, window: Option<isize>) {
+        let _ = self.0.send((key, window));
     }
 }
 
@@ -203,24 +204,38 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
     })
 }
 
+#[derive(Clone, Copy)]
+pub struct StatsAsk {
+    pub disks: bool,
+    pub disk_activity: bool,
+    pub top: Option<bool>,
+}
+
 /// Measures the computer when asked: `Some(true)` also lists what takes the most memory, `Some(false)` processor.
-pub fn stats(link: &Link) -> Sender<Option<bool>> {
-    let (tx, rx) = channel::<Option<bool>>();
+pub fn stats(link: &Link) -> Sender<StatsAsk> {
+    let (tx, rx) = channel::<StatsAsk>();
     let link = link.clone();
     thread("stats", move || {
         let mut s = os::stats::Sampler::default();
         let mut last: Option<std::time::Instant> = None;
-        while let Ok(mut top) = rx.recv() {
+        while let Ok(mut ask) = rx.recv() {
             // Everything is measured since the last look: right after it the numbers would mean nothing.
             if let Some(t) = last {
                 std::thread::sleep(std::time::Duration::from_millis(400).saturating_sub(t.elapsed()));
             }
-            while let Ok(t) = rx.try_recv() {
-                top = t;
+            while let Ok(next) = rx.try_recv() {
+                ask = next;
             }
-            let now = s.sample();
+            let now = s.sample(ask.disks, ask.disk_activity);
             last = Some(std::time::Instant::now());
-            link.send(Msg::Stats(now, top.map(|m| s.top(6, m))));
+            let list = match ask.top {
+                Some(m) => Some(s.top(6, m)),
+                None => {
+                    s.clear_top();
+                    None
+                }
+            };
+            link.send(Msg::Stats(now, list));
         }
     });
     tx
@@ -248,8 +263,12 @@ pub fn apps(link: &Link) {
         link.send(Msg::Pins(os::apps::taskbar_pins()));
         let mut v = os::apps::installed();
         for g in os::apps::steam() {
-            // Steam puts shortcuts of its own into the Start menu.
-            if !v.iter().any(|a| a.name == g.name) {
+            // Keep the Start shortcut and let the manifest supply the game folder.
+            if let Some(a) = v.iter_mut().find(|a| smooth_core::tasks::same_steam_game(&a.id, &a.name, &g.id, &g.name)) {
+                if a.id == g.id && a.place.is_empty() {
+                    a.place = g.place;
+                }
+            } else {
                 v.push(g);
             }
         }
@@ -335,7 +354,8 @@ pub fn weather(link: &Link, t: &Town) {
     thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
 }
 pub fn towns(link: &Link, name: &str) {
-    let lang = smooth_core::i18n::code();
+    // It knows `zh`, but not `zh-tw`.
+    let lang = smooth_core::i18n::language_code().split('-').next().unwrap_or("en");
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
     let link = link.clone();
     thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
@@ -537,10 +557,14 @@ fn age(p: &std::path::Path) -> Option<i64> {
 /// What the search for limits came upon.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Found {
+    /// A change to local sign-in state can mean a different account.
+    pub codex_since: Option<i64>,
     /// Accounts T3 Code knows; `None` when it is not on this PC.
     pub t3: Option<usize>,
     /// Whether Claude Code gave an answer, once it was asked; `None` when it is not on this PC.
     pub claude: Option<Option<bool>>,
+    /// Whether the Claude app writes its limits down here.
+    pub claude_app: bool,
     /// Accounts Antigravity told us about; `None` when it is not on this PC.
     pub antigravity: Option<usize>,
     /// Accounts in each source of one's own.
@@ -689,19 +713,26 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai, looking: Option<bool>)
             (told.join().unwrap_or_default(), google.unwrap_or_default())
         });
         let f = claude_file();
-        let line = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?));
+        let line = std::fs::read_to_string(&f).ok().filter(|_| cfg.claude).and_then(|t| usage::claude(&t, age(&f)?));
         let claude = cc.map(|_| cfg.claude.then_some(!told.is_empty()));
-        let newest = told.into_iter().chain(line).reduce(usage::join);
-        let mut all: Vec<Plan> = quota::with_hits(newest, &claude_hits(), os::util::now()).into_iter().collect();
-        if cfg.codex {
-            all.extend(codex());
+        let app = claude_app_file();
+        let claude_app_here = app.is_some();
+        let mut all: Vec<Plan> = vec![];
+        if cfg.claude {
+            let newest = told.into_iter().chain(line).chain(app.and_then(claude_app)).reduce(usage::join);
+            all.extend(quota::with_hits(newest, &claude_hits(), os::util::now()));
+        }
+        let home = cfg.codex.then(codex_home).flatten();
+        let codex_since = home.as_ref().and_then(|p| age(&p.join("auth.json")));
+        if let Some(home) = &home {
+            all.extend(codex(home.join("sessions"), codex_since));
         }
         let files = t3_files();
         let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|f| usage::t3(&std::fs::read_to_string(f).ok()?)).collect();
         // It reads all accounts together, so one that stayed behind was removed there.
         let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
         t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { t3: files.map(|_| t3.len()), claude, antigravity: agy.map(|_| google.len()), own: vec![] };
+        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, claude_app: claude_app_here, antigravity: agy.map(|_| google.len()), own: vec![] };
         all.extend(google);
         if cfg.t3 {
             all.extend(t3);
@@ -722,8 +753,8 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai, looking: Option<bool>)
             "codex" => 1,
             _ => 2 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
         });
-        // Whoever was asked later has the newer numbers.
-        if LIMITS.load(SeqCst) == turn {
+        // Whoever was asked later has the newer numbers, and a slow source may have kept this one alive across an account switch.
+        if LIMITS.load(SeqCst) == turn && home.as_ref().and_then(|p| age(&p.join("auth.json"))) == codex_since {
             link.send(Msg::Limits(all, found));
         }
     });
@@ -740,9 +771,30 @@ fn fetched(url: &str) -> String {
     kept.push((url.into(), Instant::now(), text.clone()));
     text
 }
-fn codex() -> Option<Plan> {
+type Dated = (std::time::SystemTime, PathBuf);
+/// In the folder of the Claude app: there is one for each edition of it.
+fn claude_app_file() -> Option<Dated> {
+    const NAME: &str = "plan-usage-history.json";
+    let dir = |v: &str| std::env::var_os(v).map(PathBuf::from);
+    let editions = std::fs::read_dir(dir("LOCALAPPDATA")?.join("Claude-Data")).into_iter().flatten().flatten().map(|e| e.path());
+    let files = editions.chain(dir("APPDATA").map(|d| d.join("Claude"))).map(|d| d.join(NAME));
+    files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f))).max_by_key(|f| f.0)
+}
+fn claude_app(f: Dated) -> Option<Plan> {
+    // It is written a few times an hour and looked at more often.
+    static KEPT: Mutex<Option<(Dated, String)>> = Mutex::new(None);
+    let mut kept = KEPT.lock().unwrap();
+    if kept.as_ref().is_none_or(|k| k.0 != f) {
+        let text = std::fs::read_to_string(&f.1).ok()?;
+        *kept = Some((f, text));
+    }
+    usage::claude_app(&kept.as_ref()?.1, os::util::now())
+}
+fn codex_home() -> Option<PathBuf> {
+    std::env::var_os("CODEX_HOME").filter(|p| !p.is_empty()).map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".codex")))
+}
+fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
     use std::io::{Read, Seek, SeekFrom};
-    let root = PathBuf::from(std::env::var_os("USERPROFILE")?).join(r".codex\sessions");
     // Year, month, day: the newest folders are the last ones by name.
     let newest = |p: &PathBuf| {
         let mut v: Vec<PathBuf> = std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect();
@@ -753,14 +805,15 @@ fn codex() -> Option<Plan> {
     let days = newest(&root).into_iter().take(2).flat_map(|y| newest(&y).into_iter().take(2)).flat_map(|m| newest(&m).into_iter().take(4));
     let mut files: Vec<_> = days.take(6).flat_map(|d| newest(&d)).filter_map(|f| Some((age(&f)?, f))).collect();
     files.sort_by_key(|f| std::cmp::Reverse(f.0));
-    files.iter().take(5).find_map(|(at, f)| {
+    files.truncate(5);
+    usage::newest_codex(&files, since, |f| {
         // The limits are repeated all the time, so the end of the file is enough.
         let mut f = std::fs::File::open(f).ok()?;
         let len = f.metadata().ok()?.len();
         f.seek(SeekFrom::Start(len.saturating_sub(512 << 10))).ok()?;
         let mut b = vec![];
         f.read_to_end(&mut b).ok()?;
-        usage::codex(&String::from_utf8_lossy(&b), *at)
+        Some(b)
     })
 }
 

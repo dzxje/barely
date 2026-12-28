@@ -2,7 +2,7 @@
 //! eleventh one holds the winter solstice, both by the clock of Vietnam (UTC+7) wherever the computer is.
 //! <https://www.xemamlich.uhm.vn/calrules_en.html>
 use crate::date::Date;
-use crate::i18n::{tongue, Tongue};
+use crate::i18n::{language_code, tr};
 use std::f64::consts::PI;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,13 +120,11 @@ impl Lunar {
     /// `20/11 âm lịch`, for a line with little room.
     pub fn short(&self) -> String {
         let (d, m) = (self.d, self.m);
-        match (tongue(), self.leap) {
-            (Tongue::Vietnamese, false) => format!("{d}/{m} âm lịch"),
-            (Tongue::Vietnamese, true) => format!("{d}/{m} nhuận âm lịch"),
-            (Tongue::Polish, false) => format!("księżycowy {d}/{m}"),
-            (Tongue::Polish, true) => format!("księżycowy {d}/{m} przestępny"),
-            (Tongue::English, false) => format!("lunar {d}/{m}"),
-            (Tongue::English, true) => format!("lunar {d}/{m} leap"),
+        match (language_code(), self.leap) {
+            ("vi", false) => format!("{d}/{m} âm lịch"),
+            ("vi", true) => format!("{d}/{m} nhuận âm lịch"),
+            (_, false) => format!("{} {d}/{m}", tr("lunar")),
+            (_, true) => format!("{} {d}/{m}+", tr("lunar")),
         }
     }
 }

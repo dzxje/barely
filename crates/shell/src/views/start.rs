@@ -259,7 +259,7 @@ mod tests {
     use super::*;
     #[test]
     fn typing_does_not_move_the_field() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         st.apps = (0..40).map(|n| smooth_platform::apps::App { id: format!("app{n}"), name: format!("App {n}"), ..Default::default() }).collect();
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
@@ -274,7 +274,7 @@ mod tests {
     }
     #[test]
     fn first_follows_selection() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         st.apps = (0..12).map(|n| smooth_platform::apps::App { id: format!("app{n}"), name: format!("App {n}"), ..Default::default() }).collect();
         assert_eq!(first(&st), 0);
