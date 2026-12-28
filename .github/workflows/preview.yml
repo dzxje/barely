@@ -1,0 +1,59 @@
+name: preview
+on:
+  push:
+    branches: ["preview*"]
+permissions:
+  contents: write
+jobs:
+  look:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable && rustup component add rustfmt clippy
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: preview-${{ github.sha }}
+          restore-keys: preview-
+      - run: cargo fmt --all --check
+      - run: cargo test --workspace --locked
+      - run: cargo build --profile fast --locked -p smooth-shell
+      - name: Pictures
+        shell: bash
+        run: |
+          mkdir -p out
+          exe=target/fast/smooth.exe
+          for l in vi en; do for v in bar bar-mic home month notes start search clips quick mixer wifi sound power night access cast switcher windows system antigravity record welcome0 widget-disk widget-ai menu-language settings-general settings-bar settings-ai settings-about settings-shortcuts settings-notifications; do for t in ""; do
+            f="out/$v-$l$t.png"; $exe --render $v "$f" $l $t scale=2 || echo "no $v"
+          done; done; done
+      - name: It runs, forgets old codes and stops
+        shell: pwsh
+        run: |
+          $env:SMOOTH_HOME = "$pwd\home"; $env:SMOOTH_TEST = "1"
+          mkdir home | Out-Null
+          '{"items":[{"id":1,"at":1,"pinned":false,"kind":{"Code":{"code":"111222","from":"Bank"}}},{"id":2,"at":2,"pinned":true,"kind":{"Code":{"code":"333444","from":"Bank"}}},{"id":3,"at":3,"pinned":false,"kind":{"Text":"hello"}}],"next":4}' | Set-Content home\stash.json
+          $p = Start-Process target\fast\smooth.exe -ArgumentList '--try' -PassThru
+          Start-Sleep 15
+          "alive: $(-not $p.HasExited)"
+          Get-ChildItem home | Format-Table Name, Length
+          Get-Content home\stash.json -Raw
+          if (Test-Path home\crash.txt) { Get-Content home\crash.txt }
+          target\fast\smooth.exe --quit
+          Start-Sleep 3
+          "ended: $($p.HasExited)"
+          $s = Get-Content home\stash.json -Raw
+          if ($s -match '111222' -or $s -notmatch '333444' -or $s -notmatch 'hello') { throw 'stash is wrong' }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: look
+          path: out
+      - if: always()
+        name: Pictures where they can be read
+        shell: bash
+        run: |
+          mkdir ../shown && cp -r out/. ../shown && cd ../shown && git init -q -b out-${{ github.ref_name }} && git add -A
+          git -c user.name=preview -c user.email=preview@users.noreply.github.com commit -qm "Pictures of ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" out-${{ github.ref_name }}
