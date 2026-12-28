@@ -63,7 +63,7 @@ const LARGE: usize = 12;
 
 impl App {
     /// Something was copied somewhere.
-    pub fn copied(&mut self, c: Copied) {
+    pub fn copied(&mut self, mut c: Copied) {
         // A code that was just offered is already there.
         if let (StashKind::Text(t), Some(code)) = (&c.kind, &self.st.code) {
             if *t == code.digits {
@@ -83,6 +83,10 @@ impl App {
         }
         if !self.st.cfg.feeds.clipboard {
             return;
+        }
+        // Copied from the message itself, it must not be written down as a text either.
+        if let Some(code) = Some(&c.kind).and_then(|k| if let StashKind::Text(t) = k { self.st.stash.code(t) } else { None }) {
+            c.kind = code;
         }
         let shot = c.picture.is_some_and(|p| p.shot);
         // Its editor copies after every stroke. Only the last version is worth keeping.

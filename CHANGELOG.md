@@ -70,8 +70,8 @@ The whole list, with the names of everyone who helped, is in the
 
 ### Fixed
 
-- Login codes from notifications are no longer written to the disk, unless you pin one. Those that older versions kept there are removed at the
-  first start.
+- Login codes from notifications are no longer written to the disk, unless you pin one, also when you copy the code from the message yourself.
+  Those that older versions kept there are removed at the first start.
 
 ## 0.5.0-vi.3
 
