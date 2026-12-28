@@ -460,6 +460,8 @@ impl App {
             }
             Act::AddFolder => {
                 self.close(false);
+                // The window to choose in would be behind ours.
+                self.make_way(at.slot);
                 jobs::choose_folder(&self.link);
             }
             Act::Terminal(p) => {
@@ -470,7 +472,10 @@ impl App {
                 util::thread("terminal", move || {
                     use std::os::windows::process::CommandExt;
                     let own = windows::Win32::System::Threading::CREATE_NEW_CONSOLE.0;
-                    let _ = std::process::Command::new("powershell.exe").arg("-NoLogo").current_dir(p).creation_flags(own).spawn();
+                    // By its whole path: a name alone is looked for beside this program first.
+                    let Some(windows) = std::env::var_os("SystemRoot") else { return };
+                    let shell = std::path::Path::new(&windows).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+                    let _ = std::process::Command::new(shell).arg("-NoLogo").current_dir(p).creation_flags(own).spawn();
                 });
             }
             Act::Reveal(p) => {
