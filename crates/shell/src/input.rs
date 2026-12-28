@@ -1101,7 +1101,7 @@ impl App {
         use keys::Key;
         if self.st.recording.as_ref().filter(|_| !matches!(k, Key::Switch(_) | Key::SwitchKey(_) | Key::SwitchDone)).is_some() {
             if k != Key::Win {
-                self.refuse(tr("Smooth already uses these keys"), None);
+                self.refuse(tr("Barely already uses these keys"), None);
             }
             return;
         }

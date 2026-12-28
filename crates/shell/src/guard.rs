@@ -71,7 +71,7 @@ pub fn watch(pid: u32) {
     }
 }
 
-/// Each data folder has its own instance.
+/// Each data folder has its own instance. The guard of a copy up to 0.6.0-vi.6 looks for the next one by this name, so it stays as it was.
 fn name() -> HSTRING {
     let id = util::data_dir().to_string_lossy().to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
     HSTRING::from(format!("Local\\SmoothShell-{id:016x}"))

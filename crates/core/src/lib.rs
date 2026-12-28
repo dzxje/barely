@@ -34,4 +34,6 @@ pub mod usage;
 pub use smooth_shapes::{color, geom, rect, Rect};
 
 /// The one place the product name lives.
-pub const APP: &str = "Smooth";
+pub const APP: &str = "Barely";
+/// What this program was called up to 0.6.0-vi.6, and what the original is still called. Copies from then look for some things under it.
+pub const WAS: &str = "Smooth";

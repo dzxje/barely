@@ -31,8 +31,12 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p smooth-shell
       - name: It says what it should
-        run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
-      - run: mkdir out && cp target/release/smooth.exe notes.md out && cd out && sha256sum -t smooth.exe > SHA256SUMS.txt
+        run: |
+          test "$(target/release/barely.exe --version | tr -d '\r')" = "Barely ${TAG#v}"
+          cp target/release/barely.exe smooth.new.exe
+          test "$(./smooth.new.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
+      # Copies up to 0.6.0-vi.6 update themselves only from a file called smooth.exe, so the same program is there under both names.
+      - run: mkdir out && cp target/release/barely.exe notes.md out && cp target/release/barely.exe out/smooth.exe && cd out && sha256sum -t barely.exe smooth.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -63,6 +67,7 @@ jobs:
       - name: Attest build provenance
         uses: actions/attest@v4
         with:
-          subject-path: out/smooth.exe
-      # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" out/smooth.exe out/SHA256SUMS.txt --verify-tag --title "Smooth ${TAG#v}" --notes-file out/notes.md
+          # The proof is about what is in the file, so it holds for smooth.exe too.
+          subject-path: out/barely.exe
+      # Running copies look for a file of these names, and compare it with the sum GitHub keeps.
+      - run: gh release create "$TAG" out/barely.exe out/smooth.exe out/SHA256SUMS.txt --verify-tag --title "Barely ${TAG#v}" --notes-file out/notes.md

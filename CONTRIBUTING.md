@@ -1,4 +1,4 @@
-# Changing Smooth
+# Changing Barely
 
 Start with [docs/DESIGN.md](docs/DESIGN.md); it is short and says which rules must hold.
 
@@ -8,10 +8,10 @@ Start with [docs/DESIGN.md](docs/DESIGN.md); it is short and says which rules mu
 
 ```
 cargo build -p smooth-shell --profile fast     builds in seconds, runs like the release
-target\fast\smooth.exe --try                   beside your taskbar, only the Windows key taken
+target\fast\barely.exe --try                   beside your taskbar, only the Windows key taken
 ```
 
-Please use `--try` while working. If you do hide the taskbar and something goes wrong, `smooth --restore` brings it back.
+Please use `--try` while working. If you do hide the taskbar and something goes wrong, `barely --restore` brings it back.
 
 ## Before you send a change
 
@@ -22,7 +22,7 @@ cargo test --workspace
 ```
 
 - Logic belongs in `core`, with a test. A bug that can be tested gets a test that failed before the fix.
-- A change to a view comes with a picture: `smooth --render home out.png`, dark and light, and once with `vi` and `de` or `ru`, whose texts are
+- A change to a view comes with a picture: `barely --render home out.png`, dark and light, and once with `vi` and `de` or `ru`, whose texts are
   longer. It also says which texts did not fit.
 - Nothing may run while nothing happens. After a change to timers or animations, look at the processor time of an idle copy.
 - Anything near the taskbar must survive `taskkill /F` at any moment.
@@ -31,6 +31,8 @@ cargo test --workspace
   A sentence with a value in it is one text with `{}`, never pieces put together, because the order of words differs.
   Polish and Vietnamese are complete, and a test sees to it. The others say in English what they do not have yet.
 - New dependencies need a reason. There are few on purpose.
+- The program is called Barely, the original Smooth. A text merged from the original has to say Barely; a test looks for the ones in `lang/`.
+  Do not rename the libraries (`smooth-core` and the others): every later merge would conflict.
 
 ## Languages
 
@@ -45,7 +47,7 @@ everything the others have. At the top of a file:
 - `@add_…`: words that are understood when somebody adds an appointment or starts a timer, with commas between them. `@add_short` are those names of days
   that are also ordinary words, `@add_joiners` the words in front of a day or a time ("on", "at"), `@add_at` those of them that only stand before a time.
 
-Look at the result with `smooth --render settings-general out.png de`, and at narrow places such as `quick`, `home`, `settings-bar` and `settings-ai`.
+Look at the result with `barely --render settings-general out.png de`, and at narrow places such as `quick`, `home`, `settings-bar` and `settings-ai`.
 The command names the texts that were cut.
 
 ## Making a release
@@ -55,13 +57,13 @@ The command names the texts that were cut.
 2. Set the same version in `Cargo.toml`, and run `cargo check` so that `Cargo.lock` follows.
 3. Commit, then `git tag vx.y.z` and `git push origin main vx.y.z`.
 
-[The workflow](.github/workflows/release.yml) compares the three, tests, builds and publishes. Every copy of Smooth offers the new version within six hours,
+[The workflow](.github/workflows/release.yml) compares the three, tests, builds and publishes. Every copy of Barely offers the new version within six hours,
 so try the build before the tag. To take a release back, delete it on GitHub and publish a higher number: nobody goes back to a lower one.
 
 ## Reporting a problem
 
-Say which build of Windows you have (`winver`), how many screens and at what scaling, and whether it also happens with `--try`. If Smooth ended by itself,
-add `%LOCALAPPDATA%\Smooth\crash.txt`.
+Say which build of Windows you have (`winver`), how many screens and at what scaling, and whether it also happens with `--try`. If Barely ended by itself,
+add `%LOCALAPPDATA%\Barely\crash.txt` (or `Smooth` in place of `Barely`, if you had it under that name).
 
 ## Licence
 

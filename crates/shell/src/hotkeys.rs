@@ -139,7 +139,7 @@ impl App {
             Err(No::Unfit) => tr("This key cannot be used that way"),
             Err(No::Weak) => tr("Programs need these keys themselves. Add Ctrl, Alt or Shift"),
             Err(No::Windows) => tr("Windows keeps these keys to itself"),
-            Err(No::Ours) => tr("Smooth already uses these keys"),
+            Err(No::Ours) => tr("Barely already uses these keys"),
             // None of ours are taken now, so whoever has them is somebody else.
             Ok(()) if !self.run.hands_off && !win::hotkeys(self.link_host(), [(deed, c)].into_iter()).is_empty() => tr("Another program uses these keys"),
             Ok(()) => {

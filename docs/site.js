@@ -1,4 +1,4 @@
-// The small Smooth on the page, the language, and the numbers from GitHub. No libraries, no tracking.
+// The small Barely on the page, the language, and the numbers from GitHub. No libraries, no tracking.
 (() => {
   const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const keep = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };

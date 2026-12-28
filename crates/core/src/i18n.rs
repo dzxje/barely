@@ -508,6 +508,8 @@ mod tests {
                 let (key, value) = line.split_once(" = ").expect("invalid translation entry");
                 assert!(lines.insert(key), "{}: duplicate key: {key}", l.code);
                 assert!(!value.trim().is_empty(), "{}: empty translation: {key}", l.code);
+                // Texts merged from the original bring its name along. Only the credit keeps it.
+                assert!(!line.contains(crate::WAS) || key.starts_with("Made from"), "{}: the earlier name: {line}", l.code);
                 if key.contains('|') {
                     assert_eq!(c.forms[key].len(), l.head().rule.forms(), "{}: forms of {key}", l.code);
                     assert!(c.forms[key].iter().all(|f| !f.is_empty()), "{}: empty form of {key}", l.code);
