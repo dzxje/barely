@@ -1,8 +1,8 @@
 <h1 align="center">Barely</h1>
 <p align="center">A calmer, better-looking replacement for the Windows 11 taskbar, with everything you reach for all day in one place.</p>
 <p align="center">
-  <a href="https://github.com/dzxje/smooth/releases/latest"><b>Download</b></a> ·
-  <a href="https://dzxje.github.io/smooth/"><b>Try it on the web</b></a> ·
+  <a href="https://github.com/dzxje/barely/releases/latest"><b>Download</b></a> ·
+  <a href="https://dzxje.github.io/barely/"><b>Try it on the web</b></a> ·
   <a href="docs/GETTING-STARTED.md"><b>Getting started</b></a> ·
   <a href="#what-it-can-do"><b>What it can do</b></a> ·
   <a href="#questions"><b>Questions</b></a>
@@ -105,7 +105,7 @@ Give 25 functions the keys you like, for example <kbd>Ctrl</kbd>+<kbd>M</kbd> to
 
 You need **Windows 11, 64-bit**. No installation and no administrator rights.
 
-1. Download `barely.exe` from the [latest release](https://github.com/dzxje/smooth/releases/latest).
+1. Download `barely.exe` from the [latest release](https://github.com/dzxje/barely/releases/latest).
 2. Open a terminal in its folder and try it **beside** your taskbar. Nothing is hidden, and only the Windows key is taken:
 
    ```powershell
@@ -152,7 +152,7 @@ missing, run `barely.exe --restore`.
 about 3 % of one processor core. That comes on top of the Windows taskbar, which keeps running.
 
 **Why does Windows warn me?** The program is not signed, as a certificate costs money. The source is all here, and each release shows the
-SHA-256 of its file and, from 0.6.0-vi.5 on, proves that GitHub built it from this code (`gh attestation verify barely.exe -R dzxje/smooth`).
+SHA-256 of its file and, from 0.6.0-vi.5 on, proves that GitHub built it from this code (`gh attestation verify barely.exe --owner dzxje`).
 
 **Does it update itself?** Yes, from 0.5.0-vi.3 on. It asks GitHub a few times a day, checks what it downloads, and puts it in place while you
 are away from the computer. If the new version does not start, the old one comes back. You can switch this off under *Settings → About*.
