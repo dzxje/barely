@@ -522,6 +522,9 @@ mod tests {
             ("타이머 25", 1500),
             ("zamanlayıcı 90 sn", 90),
             ("hẹn giờ 5 phút", 300),
+            ("hen gio 5 phút", 300),
+            ("Hẹn giờ 1h30", 5400),
+            ("dem nguoc 25", 1500),
             ("timer", 0),
             ("timers 10", 0),
         ] {

@@ -21,7 +21,7 @@
 @add_hours = h, giờ, tiếng, gio, tieng
 @add_minutes = p, phút, phut
 @add_seconds = s, giây, giay
-@add_timer = hẹn giờ, đếm ngược
+@add_timer = hẹn giờ, hen gio, đếm ngược, dem nguoc
 window|windows = cửa sổ
 agent waits for you|agents wait for you = tác nhân đang chờ bạn
 agent at work|agents at work = tác nhân đang làm việc

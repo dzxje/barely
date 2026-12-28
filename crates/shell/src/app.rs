@@ -1814,8 +1814,8 @@ impl App {
         }
         self.covered = covered;
         // The settings stay open next to other windows, but not on top of a video.
-        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
-            self.close(false);
+        if self.shown.window.as_ref().is_some_and(|p| wins::fullscreen(front) == Some(p.monitor)) {
+            self.tuck(false);
         }
         self.aside();
     }
