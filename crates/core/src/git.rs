@@ -49,39 +49,55 @@ fn near(path: &str) -> bool {
     let mut c = path.chars();
     !(matches!(c.next(), Some('/' | '\\')) && matches!(c.next(), Some('/' | '\\' | '?')))
 }
+/// A file, and not a link to one that may be anywhere.
+fn file(p: &Path) -> bool {
+    p.symlink_metadata().is_ok_and(|m| m.is_file())
+}
 /// Where Git keeps what belongs to this folder; `None` when it is no project. A second working tree only has a file that says where.
 fn inside(dir: &Path) -> Option<PathBuf> {
     let git = dir.join(".git");
-    let kind = git.symlink_metadata().ok()?;
-    if kind.is_dir() {
-        return git.join("HEAD").is_file().then_some(git);
+    if git.symlink_metadata().ok()?.is_dir() {
+        return file(&git.join("HEAD")).then_some(git);
     }
-    if !kind.is_file() {
-        return None;
-    }
-    let said = std::fs::read_to_string(git).ok()?;
-    let there = said.strip_prefix("gitdir:")?.trim();
-    let there = near(there).then(|| dir.join(there))?;
-    there.join("HEAD").is_file().then_some(there)
+    let said = file(&git).then(|| std::fs::read_to_string(&git).ok())??;
+    let there = said.strip_prefix("gitdir: ")?.trim_end_matches(['\r', '\n']);
+    // Git takes every space for a part of the name.
+    let there = (there.trim() == there && near(there)).then(|| dir.join(there))?;
+    file(&there.join("HEAD")).then_some(there)
 }
-/// Whether asking Git about a project runs nothing but Git, and looks nowhere but in it. The settings inside a project may
-/// name programs, and one that came in an archive has them from whoever made it.
-pub fn harmless(dir: &Path) -> bool {
-    let Some(git) = inside(dir) else { return false };
-    let shared = match std::fs::read_to_string(git.join("commondir")) {
-        Ok(d) if near(d.trim()) => git.join(d.trim()),
-        Ok(_) => return false,
-        Err(_) => git.clone(),
+/// The folder of Git to ask about this project, if that runs nothing but Git and looks nowhere but in it. The settings inside a
+/// project may name programs, and one that came in an archive has them from whoever made it. Git has to be told this folder,
+/// or it might find another one that nobody has looked at.
+pub fn harmless(dir: &Path) -> Option<PathBuf> {
+    let git = inside(dir)?;
+    let missing = |e: std::io::Error| (e.kind() == std::io::ErrorKind::NotFound).then(String::new);
+    let read = |f: PathBuf| if f.is_symlink() { None } else { std::fs::read_to_string(f).map_or_else(missing, Some) };
+    // A second working tree shares the settings and the commits of the first.
+    let shared = match read(git.join("commondir"))?.trim_end_matches(['\r', '\n']) {
+        "" => git.clone(),
+        "../.." => git.join("../.."),
+        _ => return None,
     };
-    // Objects may be elsewhere, too.
-    !shared.join("objects/info/alternates").exists()
-        && [shared.join("config"), shared.join("config.worktree"), git.join("config.worktree")].iter().all(|f| match std::fs::read_to_string(f) {
-            Ok(t) => usual(&t),
-            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-        })
+    let mut left = FILES;
+    let fine = !shared.join("objects/info/alternates").exists()
+        && [shared.join("config"), shared.join("config.worktree"), git.join("config.worktree")].into_iter().all(|f| read(f).is_some_and(|t| usual(&t)))
+        && [&git, &shared].into_iter().all(|g| own(g, true, &mut left));
+    fine.then_some(git)
+}
+/// How many files of Git are looked at to see whether they are links.
+const FILES: usize = 50_000;
+/// No links that lead out. `top`: some things right in the folder of Git play no part in what is asked, and may be large.
+fn own(dir: &Path, top: bool, left: &mut usize) -> bool {
+    let Ok(all) = std::fs::read_dir(dir) else { return false };
+    all.into_iter().all(|e| {
+        let Ok((name, kind)) = e.and_then(|e| Ok((e.file_name(), e.file_type()?))) else { return false };
+        let apart = top && ["hooks", "lfs", "logs", "modules", "worktrees"].iter().any(|a| name == *a);
+        *left = left.saturating_sub(1);
+        *left > 0 && !kind.is_symlink() && (apart || !kind.is_dir() || own(&dir.join(&name), false, left))
+    })
 }
 /// Settings that say nothing about how the state of the files is found out.
-const APART: [&str; 32] = [
+const APART: [&str; 31] = [
     "advice",
     "alias",
     "author",
@@ -101,7 +117,6 @@ const APART: [&str; 32] = [
     "http",
     "https",
     "init",
-    "lfs",
     "log",
     "maintenance",
     "merge",
@@ -140,24 +155,33 @@ const CORE: [&str; 21] = [
 ];
 const REMOTE: [&str; 11] = ["fetch", "followremotehead", "gh-resolved", "mirror", "prune", "prunetags", "push", "pushurl", "skipfetchall", "tagopt", "url"];
 const EXTENSIONS: [&str; 6] = ["noop", "objectformat", "preciousobjects", "refstorage", "relativeworktrees", "worktreeconfig"];
+/// Its extensions are programs.
+const LFS: [&str; 4] = ["access", "locksverify", "repositoryformatversion", "url"];
 /// Only settings known to be harmless, written the way Git writes them. With anything else the project is left alone: a file
 /// that we read differently than Git does would be a way around this.
 fn usual(config: &str) -> bool {
+    if config.contains(|c: char| c.is_control() && !['\n', '\r', '\t'].contains(&c)) {
+        return false;
+    }
     let mut section = String::new();
     config.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with(['#', ';'])).all(|l| {
         if let Some(head) = l.strip_prefix('[') {
             let Some(head) = head.strip_suffix(']').filter(|h| !h.contains(']')) else { return false };
             section = head.split(|c: char| c.is_whitespace() || c == '"').next().unwrap_or_default().to_lowercase();
-            return APART.contains(&section.as_str()) || ["core", "remote", "extensions"].contains(&section.as_str());
+            return APART.contains(&section.as_str()) || ["core", "remote", "extensions", "lfs"].contains(&section.as_str());
         }
         let (key, value) = l.split_once('=').unwrap_or((l, ""));
         let (key, value) = (key.trim().to_lowercase(), value.trim());
         // The next line would belong to this one.
         !value.ends_with('\\')
+            && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
             && match section.as_str() {
                 "core" if key == "worktree" => near(value) && !value.contains(['"', '\\']),
                 "core" => CORE.contains(&key.as_str()),
                 "remote" => REMOTE.contains(&key.as_str()),
+                "lfs" => LFS.contains(&key.as_str()),
+                // Newer versions of Git take a path here, too.
+                "extensions" if key == "refstorage" => ["files", "reftable"].contains(&value),
                 "extensions" => EXTENSIONS.contains(&key.as_str()),
                 _ => !section.is_empty(),
             }
@@ -165,7 +189,7 @@ fn usual(config: &str) -> bool {
 }
 /// When somebody last committed, switched or added something.
 fn used(git: &Path) -> Option<SystemTime> {
-    ["index", "HEAD", "logs/HEAD"].iter().filter_map(|f| git.join(f).metadata().ok()?.modified().ok()).max()
+    ["index", "HEAD", "logs/HEAD"].iter().filter_map(|f| git.join(f).symlink_metadata().ok()?.modified().ok()).max()
 }
 
 /// How many folders are looked into at most, so that a disk full of them does not keep us busy.
@@ -358,8 +382,9 @@ mod tests {
         }
         std::fs::write(tree.join(".git"), "gitdir: ../main/.git/worktrees/tree\n").unwrap();
         std::fs::write(main.join(".git/worktrees/tree/commondir"), "../..\n").unwrap();
-        let both = || (harmless(&main), harmless(&tree));
-        assert_eq!((both(), harmless(&root)), ((true, true), false));
+        let both = || (harmless(&main).is_some(), harmless(&tree).is_some());
+        assert_eq!((both(), harmless(&root)), ((true, true), None));
+        assert_eq!(harmless(&main), Some(main.join(".git")));
         for (config, fine) in [
             ("[core]\n\trepositoryformatversion = 0\n\tbare = false\n\thooksPath = .husky\n[remote \"origin\"]\n\turl = https://github.com/a/filter\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n", true),
             ("[core]\r\n\tbare = false\r\n\tworktree = ../../../lib\r\n; a word\r\n", true),
@@ -377,6 +402,11 @@ mod tests {
             ("[user]\n\tname = a \\\n[filter \"x\"]\n", false),
             ("[user]\n\tname = a\n[something]\n\tnew = 1\n", false),
             ("bare = true\n", false),
+            ("[user]\n\tname = a\u{b}\n", false),
+            ("[lfs]\n\trepositoryformatversion = 0\n[lfs \"https://github.com/a/b.git/info/lfs\"]\n\taccess = basic\n", true),
+            ("[lfs \"extension.foo\"]\n\tclean = calc.exe\n", false),
+            ("[extensions]\n\trefstorage = reftable\n\tworktreeConfig = true\n", true),
+            ("[extensions]\n\trefstorage = files:////far.example/share\n", false),
         ] {
             std::fs::write(main.join(".git/config"), config).unwrap();
             assert_eq!(both(), (fine, fine), "{config}");
@@ -386,8 +416,25 @@ mod tests {
         std::fs::write(main.join(".git/objects/info/alternates"), "//far.example/share\n").unwrap();
         assert_eq!(both(), (false, false));
         std::fs::remove_file(main.join(".git/objects/info/alternates")).unwrap();
-        std::fs::write(main.join(".git/worktrees/tree/commondir"), r"\\far.example\share").unwrap();
-        assert_eq!(both(), (true, false));
+        // Read differently than Git reads it, or not at all, there may be other settings behind it.
+        for odd in [&b"\\\\far.example\\share"[..], b"c\xff", b" ../..", "../..\u{a0}".as_bytes(), b"../../x"] {
+            std::fs::write(main.join(".git/worktrees/tree/commondir"), odd).unwrap();
+            assert_eq!(both(), (true, false), "{odd:?}");
+        }
+        std::fs::write(main.join(".git/worktrees/tree/commondir"), "../..\r\n").unwrap();
+        assert_eq!(both(), (true, true));
+        for odd in ["gitdir:  ../main/.git", "gitdir:../main/.git", "gitdir: ../main/.git\u{a0}"] {
+            std::fs::write(tree.join(".git"), odd).unwrap();
+            assert_eq!(harmless(&tree), None, "{odd}");
+        }
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(main.join(".git/refs/heads")).unwrap();
+            let link = main.join(".git/refs/heads/main");
+            std::os::unix::fs::symlink("/", &link).unwrap();
+            assert_eq!(harmless(&main), None);
+            std::fs::remove_file(link).unwrap();
+        }
         for far in [r"\\far.example\share", "//far.example/share", r"\??\UNC\far.example\share", r"/\far.example/share"] {
             std::fs::write(tree.join(".git"), format!("gitdir: {far}\n")).unwrap();
             assert_eq!((near(far), inside(&tree)), (false, None));

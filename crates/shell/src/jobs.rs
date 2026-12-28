@@ -592,12 +592,18 @@ fn projects_in(roots: &[PathBuf], seen: &[PathBuf]) -> Projects {
     let ask = |path: PathBuf| {
         let mut c = std::process::Command::new(&exe);
         let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
-        if !git::harmless(&path) {
-            return git::Repo { name, state: None, path };
-        }
+        let Some(git) = git::harmless(&path) else { return git::Repo { name, state: None, path } };
         // Only looking: no locks, no questions, and nothing the project names for watching its files. Nor into the
         // projects inside it, which have settings of their own.
-        c.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_NO_LAZY_FETCH", "1").env("GIT_TERMINAL_PROMPT", "0").args(["-c", "core.fsmonitor=false", "-C"]).arg(&path);
+        c.env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args(["-c", "core.fsmonitor=false", "-C"])
+            .arg(&path)
+            .arg("--git-dir")
+            .arg(git)
+            .arg("--work-tree")
+            .arg(&path);
         c.args(["status", "--porcelain=v2", "--branch", "--ignore-submodules=dirty"]);
         let said = os::util::output_of(&mut c, Duration::from_secs(5)).filter(|o| o.1);
         git::Repo { name, state: said.and_then(|o| git::state(&o.0)), path }

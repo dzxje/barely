@@ -766,4 +766,4 @@ Asks gh, the program of GitHub, which has to be signed in = Hỏi qua gh, chươ
 Show projects kept with Git = Hiện các dự án dùng Git
 In the panel of GitHub, and only while it is open = Trong bảng GitHub, và chỉ khi bảng đang mở
 Look into another folder = Tìm trong thư mục khác
-The usual ones and those Claude Code worked in are found by themselves = Các thư mục thường dùng và nơi Claude Code từng làm việc sẽ tự động được tìm
+The usual ones and those Claude Code worked in are found by themselves = Các thư mục thường dùng và nơi Claude Code từng làm việc sẽ được tự động tìm thấy
