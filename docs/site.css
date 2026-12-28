@@ -56,7 +56,7 @@ section { max-width: calc(var(--wide) + 3rem); margin: auto; padding: clamp(3rem
 .fine { font-size: .9rem; color: var(--dim); }
 .say .fine { display: flex; flex-wrap: wrap; gap: .2rem 1.4rem; margin-top: 1.1rem; }
 
-/* The desk: a small Smooth that works. */
+/* The desk: a small Barely that works. */
 .stage { margin-top: clamp(2.2rem, 5vw, 3.5rem); }
 .desk {
   --p: var(--glass); --c: var(--card); --t: var(--text); --d: var(--dim);

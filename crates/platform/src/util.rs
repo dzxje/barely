@@ -1,5 +1,6 @@
 //! Small helpers shared by the other modules.
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -35,13 +36,27 @@ pub fn take(p: PWSTR) -> String {
     }
 }
 
-/// `%LOCALAPPDATA%\Smooth`, or `SMOOTH_HOME` for tests and portable use.
+/// `BARELY_HOME` for `HOME`, and so on. Those set under the earlier name, `SMOOTH_HOME`, still count.
+pub fn var(name: &str) -> Option<OsString> {
+    ["BARELY", "SMOOTH"].iter().find_map(|p| std::env::var_os(format!("{p}_{name}")))
+}
+/// `%LOCALAPPDATA%\Barely`, or `BARELY_HOME` for tests and portable use.
 pub fn data_dir() -> PathBuf {
-    if let Some(p) = std::env::var_os("SMOOTH_HOME") {
+    if let Some(p) = var("HOME") {
         return p.into();
     }
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join(smooth_core::APP)
+    data_in(&base)
+}
+/// What was kept under the earlier name stays there. The copy before an update watches over the new one, and takes its place
+/// again if it does not start, and both only find each other and the settings in the same folder.
+fn data_in(base: &Path) -> PathBuf {
+    let (now, was) = (base.join(smooth_core::APP), base.join(smooth_core::WAS));
+    if was.is_dir() && !now.is_dir() {
+        was
+    } else {
+        now
+    }
 }
 
 pub fn now() -> i64 {
@@ -157,7 +172,7 @@ pub fn reg_delete_tree(root: HKEY, path: &str) {
     }
 }
 /// The old eight-letter form of a path, which has no spaces; the path itself where there is none.
-pub fn short_path(p: &std::path::Path) -> String {
+pub fn short_path(p: &Path) -> String {
     let mut b = [0u16; 1024];
     let n = unsafe { windows::Win32::Storage::FileSystem::GetShortPathNameW(&HSTRING::from(p.as_os_str()), Some(&mut b)) } as usize;
     let long = p.to_string_lossy();
@@ -481,6 +496,19 @@ pub fn stay_quick() {
 
 #[cfg(test)]
 mod tests {
+    /// Settings from before the new name are found, and are left where they are.
+    #[test]
+    fn the_folder_from_before() {
+        use super::data_in;
+        let base = std::env::temp_dir().join(format!("barely-folders-{}", std::process::id()));
+        let (now, was) = (base.join("Barely"), base.join("Smooth"));
+        assert_eq!(data_in(&base), now);
+        std::fs::create_dir_all(&was).unwrap();
+        assert_eq!(data_in(&base), was);
+        std::fs::create_dir_all(&now).unwrap();
+        assert_eq!(data_in(&base), now);
+        std::fs::remove_dir_all(base).unwrap();
+    }
     #[test]
     fn clocks_elsewhere() {
         use super::zone_to_utc;

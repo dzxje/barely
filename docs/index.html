@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Smooth: a calmer taskbar for Windows 11</title>
-<meta name="description" content="Smooth replaces the Windows 11 taskbar with a few islands of glass: music, calendar, clipboard, microphone, AI limits and quick settings in one place. Free and open source.">
-<meta property="og:title" content="Smooth: a calmer taskbar for Windows 11">
+<title>Barely: a calmer taskbar for Windows 11</title>
+<meta name="description" content="Barely replaces the Windows 11 taskbar with a few islands of glass: music, calendar, clipboard, microphone, AI limits and quick settings in one place. Free and open source.">
+<meta property="og:title" content="Barely: a calmer taskbar for Windows 11">
 <meta property="og:description" content="Everything you reach for all day, in a few islands of glass. Free and open source.">
 <meta property="og:image" content="https://dzxje.github.io/smooth/images/overview.png">
 <meta property="og:type" content="website">
@@ -47,7 +47,7 @@
 </svg>
 
 <header class="top">
-  <a class="brand" href="#main"><svg class="mark" aria-hidden="true"><use href="#drop"/></svg><span>Smooth</span></a>
+  <a class="brand" href="#main"><svg class="mark" aria-hidden="true"><use href="#drop"/></svg><span>Barely</span></a>
   <nav aria-label="Sections" data-ta="nav"><a href="#features" data-t="n_feat">Features</a><a href="#install" data-t="n_get">Install</a><a href="#questions" data-t="ask_h">Questions</a></nav>
   <div class="lang" role="group" aria-label="Language" data-ta="l_lang">
     <button type="button" data-lang="en" aria-pressed="true">EN</button><button type="button" data-lang="vi" aria-pressed="false">VI</button>
@@ -58,9 +58,9 @@
 <section class="hero">
   <div class="say">
     <h1 data-t="h1">Everything you reach for, in a few islands of glass</h1>
-    <p class="lead" data-t="lead">Smooth takes the place of the Windows 11 taskbar. Your apps, music, calendar, clipboard, microphone, AI limits and quick settings sit one click away, and the rest of the screen is yours.</p>
-    <p class="act"><a class="go" href="https://github.com/dzxje/smooth/releases/latest/download/smooth.exe"><span data-t="download">Download for Windows 11</span></a><a class="quiet" href="https://github.com/dzxje/smooth" data-t="source">See the source</a></p>
-    <p class="fine"><span id="ver">0.5.0-vi.2</span><span id="count" hidden></span><span data-t="fine">Free, one file, 64-bit</span></p>
+    <p class="lead" data-t="lead">Barely takes the place of the Windows 11 taskbar. Your apps, music, calendar, clipboard, microphone, AI limits and quick settings sit one click away, and the rest of the screen is yours.</p>
+    <p class="act"><a class="go" href="https://github.com/dzxje/smooth/releases/latest/download/barely.exe"><span data-t="download">Download for Windows 11</span></a><a class="quiet" href="https://github.com/dzxje/smooth" data-t="source">See the source</a></p>
+    <p class="fine"><span id="ver">0.6.0-vi.7</span><span id="count" hidden></span><span data-t="fine">Free, one file, 64-bit</span></p>
   </div>
 
   <div class="stage">
@@ -119,7 +119,7 @@
 <section class="why" id="why">
   <h2 data-t="why_h">Why it exists</h2>
   <dl>
-    <div><dt data-t="why1">The taskbar is in the way</dt><dd data-t="why1b">A strip of the screen for a row of icons. Smooth puts a few small islands there and leaves the rest alone.</dd></div>
+    <div><dt data-t="why1">The taskbar is in the way</dt><dd data-t="why1b">A strip of the screen for a row of icons. Barely puts a few small islands there and leaves the rest alone.</dd></div>
     <div><dt data-t="why2">Everything hides behind another window</dt><dd data-t="why2b">Sound here, Bluetooth there, the calendar somewhere else. Now they share one bar.</dd></div>
     <div><dt data-t="why3">AI plans run out without a word</dt><dd data-t="why3b">See what is left of Claude, Codex and Antigravity, and hear when Claude Code waits for you.</dd></div>
     <div><dt data-t="why4">It should speak Vietnamese</dt><dd data-t="why4b">The original comes in English and Polish. This copy adds Vietnamese, everywhere.</dd></div>
@@ -158,7 +158,7 @@
 
   <article class="turn">
     <div><h3 data-t="i1">Know before your AI plan runs out</h3><p data-t="i1b">What is left of Claude, Codex and Antigravity, when it starts over, and whether you use it faster than it lasts. A line on the bar marks where an even pace would be by now.</p>
-      <ul><li data-t="i1c">Smooth never reads your sign-in. It asks the programs you already have.</li><li data-t="i1d">Switch on alerts, and it tells you when a Claude Code session waits for your answer. Choose “Also when done” to hear when it finishes too. A click brings you to its window.</li></ul></div>
+      <ul><li data-t="i1c">Barely never reads your sign-in. It asks the programs you already have.</li><li data-t="i1d">Switch on alerts, and it tells you when a Claude Code session waits for your answer. Choose “Also when done” to hear when it finishes too. A click brings you to its window.</li></ul></div>
     <div class="shots tall"><img class="ai" src="images/site/ai-limits.png" width="503" height="651" loading="lazy" alt="AI limits: what is left of Claude, Gemini and other models, for the session and the week" data-ta="alt8"></div>
   </article>
 
@@ -180,26 +180,26 @@
   <h2 data-t="get_h">Try it without giving anything up</h2>
   <p class="lead" data-t="get_b">You need Windows 11, 64-bit. No administrator rights.</p>
   <ol>
-    <li><h3><a href="https://github.com/dzxje/smooth/releases/latest/download/smooth.exe" data-t="g1">Download smooth.exe</a></h3><p data-t="g1b">One file from the release page. It is not signed, so Windows may ask whether you trust it.</p></li>
-    <li><h3 data-t="g2">Run it beside your taskbar</h3><p data-t="g2b">Open a terminal in its folder. Nothing is hidden, only the Windows key is taken. It starts in Vietnamese: click the gear in the home panel, then Chung, to change the language.</p><div class="cmd"><code>.\smooth.exe --try</code><button type="button" data-copy=".\smooth.exe --try" aria-label="Copy the command" data-ta="copy"><svg><use href="#copy"/></svg></button></div></li>
-    <li><h3 data-t="g3">Keep it, or let it go</h3><p data-t="g3b">Installing starts it in place of the taskbar. Quitting brings the taskbar back.</p><div class="cmd"><code>.\smooth.exe --install</code><button type="button" data-copy=".\smooth.exe --install" aria-label="Copy the command" data-ta="copy"><svg><use href="#copy"/></svg></button></div><div class="cmd"><code>.\smooth.exe --quit</code><button type="button" data-copy=".\smooth.exe --quit" aria-label="Copy the command" data-ta="copy"><svg><use href="#copy"/></svg></button></div></li>
+    <li><h3><a href="https://github.com/dzxje/smooth/releases/latest/download/barely.exe" data-t="g1">Download barely.exe</a></h3><p data-t="g1b">One file from the release page. It is not signed, so Windows may ask whether you trust it.</p></li>
+    <li><h3 data-t="g2">Run it beside your taskbar</h3><p data-t="g2b">Open a terminal in its folder. Nothing is hidden, only the Windows key is taken. It starts in Vietnamese: click the gear in the home panel, then Chung, to change the language.</p><div class="cmd"><code>.\barely.exe --try</code><button type="button" data-copy=".\barely.exe --try" aria-label="Copy the command" data-ta="copy"><svg><use href="#copy"/></svg></button></div></li>
+    <li><h3 data-t="g3">Keep it, or let it go</h3><p data-t="g3b">Installing starts it in place of the taskbar. Quitting brings the taskbar back.</p><div class="cmd"><code>.\barely.exe --install</code><button type="button" data-copy=".\barely.exe --install" aria-label="Copy the command" data-ta="copy"><svg><use href="#copy"/></svg></button></div><div class="cmd"><code>.\barely.exe --quit</code><button type="button" data-copy=".\barely.exe --quit" aria-label="Copy the command" data-ta="copy"><svg><use href="#copy"/></svg></button></div></li>
   </ol>
   <p><a class="quiet" href="https://github.com/dzxje/smooth/blob/main/docs/GETTING-STARTED.md" data-t="g4">Every step in detail</a></p>
 </section>
 
 <section class="ask" id="questions">
   <h2 data-t="ask_h">Questions</h2>
-  <details><summary data-t="q1">Can I lose my taskbar?</summary><p data-t="a1">It is only hidden. When Smooth quits or crashes, a second, tiny program brings it back. If it is ever still missing, run smooth.exe --restore.</p></details>
+  <details><summary data-t="q1">Can I lose my taskbar?</summary><p data-t="a1">It is only hidden. When Barely quits or crashes, a second, tiny program brings it back. If it is ever still missing, run barely.exe --restore.</p></details>
   <details><summary data-t="q2">Does it make the computer slower?</summary><p data-t="a2">On a laptop with two screens it used about 39 MB of memory a minute after its panels were closed, and about 3 % of one processor core. That comes on top of the Windows taskbar, which keeps running.</p></details>
-  <details><summary data-t="q3">Does it send anything about me?</summary><p data-t="a3">There is no account and no usage statistics. If Claude Code or Antigravity is on your computer, Smooth has them ask Anthropic or Google for your limits. That is on by default, and you can switch it off. Weather, GitHub activity, calendars and Notion connect only when you add them.</p></details>
+  <details><summary data-t="q3">Does it send anything about me?</summary><p data-t="a3">There is no account and no usage statistics. If Claude Code or Antigravity is on your computer, Barely has them ask Anthropic or Google for your limits. That is on by default, and you can switch it off. Weather, GitHub activity, calendars and Notion connect only when you add them.</p></details>
   <details><summary data-t="q4">Which computers has it been tried on?</summary><p data-t="a4">One so far, with Windows 11 build 26300, so expect rough edges. It does not run on Windows 10, and has not been tried on ARM processors.</p></details>
-  <details><summary data-t="q5">How do I remove it?</summary><p data-t="a5">Under Installed apps in Windows, or with smooth.exe --uninstall.</p></details>
+  <details><summary data-t="q5">How do I remove it?</summary><p data-t="a5">Under Installed apps in Windows, or with barely.exe --uninstall.</p></details>
 </section>
 </main>
 
 <footer>
   <div><svg class="mark" aria-hidden="true"><use href="#drop"/></svg></div>
-  <p><span data-t="cr1">Smooth was created by</span> <a href="https://github.com/fursonek/smooth">fursonek</a> <span data-t="cr2">and its contributors. This is a personal, modified copy by</span> <a href="https://github.com/dzxje">dzxje</a><span data-t="cr3">, based on version 0.5.0. It is not an official build.</span></p>
+  <p><span data-t="cr1">Made from Smooth, created by</span> <a href="https://github.com/fursonek/smooth">fursonek</a> <span data-t="cr2">and its contributors. This is a personal, modified copy by</span> <a href="https://github.com/dzxje">dzxje</a><span data-t="cr3">, based on version 0.6.0. It is not an official build.</span></p>
   <p><a href="https://github.com/dzxje/smooth/blob/main/LICENSE">GNU GPL 3</a> <a href="https://github.com/dzxje/smooth">GitHub</a> <a href="https://github.com/dzxje/smooth/issues" data-t="report">Report a problem</a></p>
   <p class="fine" data-t="ms">Not connected with Microsoft. Windows is a trademark of Microsoft.</p>
 </footer>

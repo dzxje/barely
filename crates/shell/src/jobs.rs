@@ -636,7 +636,7 @@ pub enum Pulls {
     Silent,
     Here(Vec<git::Pull>),
 }
-/// Asks GitHub through `gh`, which has signed in by itself. Smooth never sees the token.
+/// Asks GitHub through `gh`, which has signed in by itself. Barely never sees the token.
 pub fn pulls(link: &Link) {
     let link = link.clone();
     thread("pulls", move || {

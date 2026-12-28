@@ -131,6 +131,7 @@ pub fn text_cursor(on: bool) {
     }
 }
 
+/// Copies up to 0.6.0-vi.6 and this one talk to each other by the names of this message and of the classes below, so they stay as they were.
 fn call_message() -> u32 {
     unsafe { RegisterWindowMessageW(w!("SmoothShellCall")) }
 }

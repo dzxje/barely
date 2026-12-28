@@ -867,7 +867,10 @@ impl App {
             Tick::Install => self.install_unseen(),
             Tick::News => self.tell_news(),
             Tick::Clean if self.st.update.busy() => {}
-            Tick::Clean => crate::update::clean(),
+            Tick::Clean => {
+                crate::update::clean();
+                crate::install::take_name();
+            }
             Tick::Save => self.save(),
             Tick::Warmth => {
                 if let Some(n) = self.st.night {
@@ -2527,8 +2530,8 @@ impl App {
         }
         let own = Version::own().to_string();
         match self.news.take() {
-            Some(News::Updated) => self.say_update(&tr("Smooth is now {}").replace("{}", &own), tr("Click to see what is new")),
-            Some(News::Failed(v)) => self.say_update(&tr("Smooth {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
+            Some(News::Updated) => self.say_update(&tr("Barely is now {}").replace("{}", &own), tr("Click to see what is new")),
+            Some(News::Failed(v)) => self.say_update(&tr("Barely {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
             None => {}
         }
     }
@@ -2570,7 +2573,7 @@ impl App {
         let looking = asked || matches!(self.panel(), Some(What::Update));
         if self.installs(v) {
             self.after(Tick::Install, 1000);
-            // Smooth tells about it once it is there, unless there is no good moment for a whole day.
+            // Barely tells about it once it is there, unless there is no good moment for a whole day.
             let since = *self.known.get_or_insert_with(Instant::now);
             if !looking && since.elapsed() < Duration::from_secs(24 * 60 * 60) {
                 return;
@@ -2588,7 +2591,7 @@ impl App {
     fn tell_version(&mut self, v: Version) {
         if !self.quiet() && !self.game && self.memory.tell(v) {
             let _ = store::save(&crate::update::memory_file(), &self.memory);
-            self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
+            self.say_update(&tr("Barely {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
         }
     }
     /// Whether this version is put in place without anybody asking.
@@ -2838,10 +2841,10 @@ impl App {
     }
 }
 
-/// Whether Smooth should step aside for a game.
+/// Whether Barely should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
-/// instead of opening Smooth's bar and Start menu underneath it.
+/// instead of opening Barely's bar and Start menu underneath it.
 fn step_aside_game(enabled: bool, was_game: bool, covered: bool, front_is_game: bool, front_is_shell_overlay: bool) -> bool {
     enabled && (covered && front_is_game || was_game && front_is_shell_overlay)
 }

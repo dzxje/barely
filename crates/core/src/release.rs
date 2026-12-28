@@ -3,12 +3,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 
-/// Where releases come from.
-pub const REPO: &str = "dzxje/smooth";
+/// Where releases come from: the repository under its new name, and under the one it had. The first that answers counts.
+pub const REPOS: [&str; 2] = ["dzxje/barely", "dzxje/smooth"];
 /// The version of this copy: the one of the original it is made from, and which one of ours.
 pub const OWN: &str = env!("CARGO_PKG_VERSION");
-/// The file of a release that is the program.
-const FILE: &str = "smooth.exe";
+/// The file of a release that is the program. Copies up to 0.6.0-vi.6 look for `smooth.exe`, so a release has the same program under that name too.
+const FILE: &str = "barely.exe";
 /// Nothing this program has a reason to be bigger than.
 pub const LARGEST: u64 = 64 << 20;
 
@@ -81,9 +81,12 @@ pub fn read(json: &str) -> Option<Release> {
         sum: digest.strip_prefix("sha256:")?.into(),
         page: text(&v, "html_url"),
     };
-    let ours = r.url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
-        && r.api.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))
-        && r.page.starts_with(&format!("https://github.com/{REPO}/releases/"));
+    let from = |repo: &&str| {
+        r.url.starts_with(&format!("https://github.com/{repo}/releases/download/"))
+            && r.api.starts_with(&format!("https://api.github.com/repos/{repo}/releases/assets/"))
+            && r.page.starts_with(&format!("https://github.com/{repo}/releases/"))
+    };
+    let ours = REPOS.iter().any(from);
     let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
     (ours && whole).then_some(r)
 }
@@ -181,12 +184,12 @@ mod tests {
 
     fn answer(change: impl Fn(&mut Value)) -> Option<Release> {
         let mut v = serde_json::json!({
-            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/dzxje/smooth/releases/tag/v0.3.0",
+            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/dzxje/barely/releases/tag/v0.3.0",
             "body": "## New\r\n\r\n- **Updates** from the [program](https://x.y/z) itself,\r\n  with `notes`\r\n* Second\r\n\r\nThanks!\r\n",
             "assets": [{
-                "name": "smooth.exe", "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
-                "url": "https://api.github.com/repos/dzxje/smooth/releases/assets/1",
-                "browser_download_url": "https://github.com/dzxje/smooth/releases/download/v0.3.0/smooth.exe",
+                "name": "barely.exe", "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
+                "url": "https://api.github.com/repos/dzxje/barely/releases/assets/1",
+                "browser_download_url": "https://github.com/dzxje/barely/releases/download/v0.3.0/barely.exe",
             }],
         });
         change(&mut v);
@@ -230,14 +233,26 @@ mod tests {
     #[test]
     fn not_a_release() {
         assert_eq!(answer(|v| v["prerelease"] = true.into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["name"] = "smooth-arm64.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["name"] = "barely-arm64.exe".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = Value::Null), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = "sha256:12".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["size"] = (1u64 << 40).into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/dzxje/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/dzxje/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/dzxje/barely-shell/releases/download/v0.3.0/barely.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/fursonek/smooth/releases/download/v0.3.0/barely.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/dzxje/barely/releases/download/v0.3.0/barely.exe".into()), None);
+        // Half from one name and half from the other is nothing GitHub would say.
+        assert_eq!(answer(|v| v["html_url"] = "https://github.com/dzxje/smooth/releases/tag/v0.3.0".into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
+    }
+    /// The same release is one of ours before and after the repository gets its new name.
+    #[test]
+    fn under_the_earlier_name() {
+        let r = answer(|v| {
+            v["html_url"] = "https://github.com/dzxje/smooth/releases/tag/v0.3.0".into();
+            v["assets"][0]["url"] = "https://api.github.com/repos/dzxje/smooth/releases/assets/1".into();
+            v["assets"][0]["browser_download_url"] = "https://github.com/dzxje/smooth/releases/download/v0.3.0/barely.exe".into();
+        });
+        assert_eq!(r.unwrap().version, Version(0, 3, 0, 0));
     }
     #[test]
     fn told_once() {
