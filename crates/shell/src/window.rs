@@ -23,6 +23,7 @@ impl App {
         let what = What::Settings(page);
         let fresh = self.shown.window.as_ref().is_none_or(|w| w.what != what);
         self.shown.window = Some(Panel { what: what.clone(), monitor, from: Rect::default() });
+        self.vanish();
         self.st.monitor = monitor;
         self.st.tucked = None;
         self.focus = None;

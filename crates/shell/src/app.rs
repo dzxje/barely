@@ -1766,8 +1766,9 @@ impl App {
     /// Step aside on screens where something covers everything; respect the Start and switcher preferences in games.
     pub fn look_around(&mut self) {
         let foreground = wins::foreground();
-        // Start takes focus from the game. Keep checking the window it will return to.
-        let front = if self.game && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
+        // Start and the settings take focus from the game. Keep checking the window it will return to.
+        let open = self.panel().is_some() || self.shown.window.is_some();
+        let front = if self.game && open && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
@@ -1799,9 +1800,6 @@ impl App {
             }
             self.dirty |= topic::CLOCK;
         }
-        for s in &mut self.screens {
-            s.vanish(game && covered.contains(&s.m.id));
-        }
         if let Some(m) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
             let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s));
@@ -1813,11 +1811,20 @@ impl App {
             }
         }
         self.covered = covered;
-        // The settings stay open next to other windows, but not on top of a video.
-        if self.shown.window.as_ref().is_some_and(|p| wins::fullscreen(front) == Some(p.monitor)) {
+        // The settings stay open next to other windows, but not on top of a video, unless somebody is using them.
+        if !self.window_has_keyboard() && self.shown.window.as_ref().is_some_and(|p| wins::fullscreen(front) == Some(p.monitor)) {
             self.tuck(false);
         }
+        self.vanish();
         self.aside();
+    }
+    /// Nothing of ours is in the way of a game, except for what was opened over it.
+    pub fn vanish(&mut self) {
+        let start = self.shown.panel.as_ref().filter(|p| matches!(p.what, What::Start | What::Switcher)).map(|p| p.monitor);
+        let used = [start, self.shown.window.as_ref().map(|w| w.monitor)];
+        for s in &mut self.screens {
+            s.vanish(self.game && self.covered.contains(&s.m.id) && !used.contains(&Some(s.m.id)));
+        }
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
@@ -2001,14 +2008,11 @@ impl App {
         if self.shown.panel.is_none() || self.soft {
             self.over = self.window_has_keyboard();
         }
-        if self.game && matches!(what, What::Start | What::Switcher) {
-            if let Some(screen) = self.screens.iter_mut().find(|s| s.m.id == monitor) {
-                screen.vanish(false);
-            }
-        }
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
+        // Out before it is given the keyboard.
+        self.vanish();
         self.passing = None;
         self.shown.tip = None;
         self.st.monitor = monitor;
@@ -2154,11 +2158,7 @@ impl App {
         if self.shown.window.is_none() {
             self.before = 0;
         }
-        if self.game {
-            if let Some(screen) = self.screens.iter_mut().find(|s| s.m.id == p.monitor) {
-                screen.vanish(true);
-            }
-        }
+        self.vanish();
     }
     /// Something was closed: what it needed goes back in a moment.
     pub fn rest_soon(&mut self) {
