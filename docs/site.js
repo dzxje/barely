@@ -154,7 +154,7 @@
     c.hidden = total < 1;
     c.textContent = `${total.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB')} ${t('downloads')}`;
   }
-  fetch('https://api.github.com/repos/dzxje/smooth/releases').then(r => r.ok ? r.json() : []).then(all => {
+  fetch('https://api.github.com/repos/dzxje/barely/releases').then(r => r.ok ? r.json() : []).then(all => {
     if (!all.length) return;
     $('#ver').textContent = all[0].tag_name.replace(/^v/, '');
     total = all.flatMap(r => r.assets).reduce((n, a) => n + a.download_count, 0);

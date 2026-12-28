@@ -108,7 +108,7 @@ build.
 
 **To start:** download `smooth.exe`, open a terminal in that folder and run `.\smooth.exe --try`. It then runs beside your taskbar and hides
 nothing. `.\smooth.exe --quit` ends it, and `.\smooth.exe --restore` brings the Windows taskbar back should it ever be missing. More in
-[Getting started](https://github.com/dzxje/smooth/blob/main/docs/GETTING-STARTED.md).
+[Getting started](https://github.com/dzxje/barely/blob/main/docs/GETTING-STARTED.md).
 
 Needs Windows 11, 64-bit. The source is this repository at the tag `v0.5.0-vi.1`, under the GNU GPL, version 3.
 

@@ -266,8 +266,8 @@ Up to 0.6.0-vi.6 this program was called Smooth, and those copies still have to 
 - The names of the window classes, of the message and of the lock that keeps a second copy away still begin with `SmoothShell`. The old copy looks
   for them to see whether the new one is well.
 - `%LOCALAPPDATA%\Smooth` is used if it is there and `%LOCALAPPDATA%\Barely` is not, so going back finds everything too.
-- Those copies accept a release only from `github.com/dzxje/smooth`. Once the repository has its new name, GitHub gives the new one, and a copy
-  that has not updated by then has to be replaced by hand. This version accepts both.
+- Those copies accept a release only from `github.com/dzxje/smooth`. The repository took its new name on 28 December 2026 and GitHub has given that
+  one since, so a copy that had not updated by then has to be replaced by hand. This version accepts both.
 
 Once the update has held for 40 seconds, an installed copy also takes the new name in *Installed apps* and the Start menu.
 

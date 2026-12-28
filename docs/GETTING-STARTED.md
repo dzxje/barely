@@ -5,7 +5,7 @@ Barely is a personal copy of [Smooth](https://github.com/fursonek/smooth), chang
 
 ## 1. Download
 
-Get `barely.exe` from the [latest release](https://github.com/dzxje/smooth/releases/latest) and put it in a folder where it can stay, such
+Get `barely.exe` from the [latest release](https://github.com/dzxje/barely/releases/latest) and put it in a folder where it can stay, such
 as `Documents\Barely`. It is one file, nothing else is needed.
 
 The file is not signed, so Windows may say that it protected your PC. If you got the file from the page above and trust it, choose *More
