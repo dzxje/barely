@@ -25,7 +25,7 @@ jobs:
         run: |
           mkdir -p out
           exe=target/fast/smooth.exe
-          for l in vi en; do for v in bar bar-mic home month notes start search clips quick mixer wifi sound power night access cast switcher windows system antigravity record welcome0 widget-disk widget-ai menu-language settings-general settings-bar settings-ai settings-about settings-shortcuts settings-notifications; do for t in ""; do
+          for l in vi en; do for v in bar bar-mic home month notes start search clips quick mixer wifi sound power night access cast switcher windows system antigravity record welcome0 widget-disk widget-ai widget-github settings-feeds settings-privacy menu-language settings-general settings-bar settings-ai settings-about settings-shortcuts settings-notifications; do for t in ""; do
             f="out/$v-$l$t.png"; $exe --render $v "$f" $l $t scale=2 || echo "no $v"
           done; done; done
       - name: It runs, forgets old codes and stops
