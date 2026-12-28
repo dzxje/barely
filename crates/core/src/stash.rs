@@ -240,6 +240,12 @@ impl Stash {
         self.items = keep;
         images(&gone)
     }
+    /// The login code this text is, if it came with a notification before: `482 913` is `482913`.
+    pub fn code(&self, text: &str) -> Option<StashKind> {
+        let plain = |t: &str| t.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>();
+        let text = plain(text);
+        self.items.iter().map(|i| &i.kind).find(|k| matches!(k, StashKind::Code { code, .. } if plain(code) == text)).cloned()
+    }
     /// Older versions wrote login codes down. True if there were any.
     pub fn forget_codes(&mut self) -> bool {
         let n = self.items.len();
@@ -399,6 +405,9 @@ mod tests {
         s.push(text("a"), 1, None);
         s.push(code("111222"), 2, None);
         s.push(code("333444"), 3, None);
+        // Copied by hand it is still the code, and not one more text.
+        assert_eq!(s.code(" 111-222\n"), Some(code("111222")));
+        assert_eq!([s.code("a"), s.code(""), s.code("1112223")], [None, None, None]);
         s.items[0].pinned = true;
         let kept = serde_json::to_string(&s).unwrap();
         assert!(!kept.contains("111222") && kept.contains("333444") && s.items.len() == 3, "{kept}");
