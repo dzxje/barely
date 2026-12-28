@@ -365,9 +365,12 @@ pub fn span(secs: i64) -> String {
 pub fn exact(secs: i64) -> String {
     duration_units(crate::date::exact(secs))
 }
+/// A whole word, such as “ngày”, stands apart from its number.
 fn duration_units(s: String) -> String {
     let units = &current().head().units;
-    s.chars().map(|c| ["d", "h", "m", "s"].iter().position(|u| u.starts_with(c)).and_then(|i| units.get(i)).map_or(c.to_string(), |u| u.to_string())).collect()
+    s.chars()
+        .map(|c| ["d", "h", "m", "s"].iter().position(|u| u.starts_with(c)).and_then(|i| units.get(i)).map_or(c.to_string(), |u| if u.chars().count() > 3 { format!(" {u}") } else { u.to_string() }))
+        .collect()
 }
 
 #[cfg(test)]
@@ -467,6 +470,8 @@ mod tests {
             set_language(code);
             assert_eq!([long_date(d), month_year(d), plural(5, "window", "windows")], [day, month, windows].map(String::from), "{code}");
         }
+        set_language("vi");
+        assert_eq!((span(4 * 86400), exact(90)), ("4 ngày 0h".into(), "1p 30s".into()));
         set_language("tr");
         assert_eq!((percent(50), exact(90)), ("%50".into(), "1dk 30sn".into()));
         set_language("fr");
