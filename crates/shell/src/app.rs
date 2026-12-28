@@ -2,7 +2,7 @@
 //! what the change touched. Between events it sleeps.
 use crate::icons::FACE;
 use crate::input::Rest;
-use crate::jobs::{self, Link, Loader, Msg, StatsAsk};
+use crate::jobs::{self, Link, Loader, Msg, Pulls, StatsAsk};
 use crate::overlay::{in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
@@ -80,6 +80,10 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
+    /// Look at the projects again.
+    Projects,
+    /// Ask for pull requests again.
+    Pulls,
     Limits,
     Agents,
     /// The computer was kept awake long enough.
@@ -211,6 +215,8 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
+    /// The projects are being looked at, and pull requests asked for.
+    busy: (bool, bool),
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
     /// Memory was given back this often since something was open.
@@ -371,6 +377,7 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
+            busy: (false, false),
             agents_at: None,
             over: false,
             rests: 0,
@@ -448,7 +455,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Pulls, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.after(Tick::Trim, TRIM);
@@ -806,6 +813,25 @@ impl App {
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
+            Tick::Projects => {
+                // Only while somebody looks.
+                if self.st.cfg.feeds.projects && self.panel() == Some(&What::Widget(Island::Github)) {
+                    if !std::mem::replace(&mut self.busy.0, true) {
+                        jobs::projects(&self.link, &self.st.cfg.feeds.folders);
+                    }
+                    self.after(Tick::Projects, 15_000);
+                }
+            }
+            Tick::Pulls => {
+                let looking = self.panel() == Some(&What::Widget(Island::Github));
+                let shown = self.st.cfg.bar.order.contains(&Island::Github);
+                if self.st.cfg.feeds.pulls && (looking || shown) {
+                    if !std::mem::replace(&mut self.busy.1, true) {
+                        jobs::pulls(&self.link);
+                    }
+                    self.after(Tick::Pulls, if looking { 60_000 } else { 600_000 });
+                }
+            }
             Tick::Limits => {
                 let looking = self.panel() == Some(&What::Widget(Island::Ai));
                 let shown = self.st.cfg.bar.order.contains(&Island::Ai);
@@ -969,7 +995,7 @@ impl App {
                 keys::renew();
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
-                for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
+                for t in [Tick::Weather, Tick::Calendars, Tick::Github, Tick::Pulls] {
                     self.later(t, 8000);
                 }
                 let _ = self.to.net.send(net::Cmd::Refresh);
@@ -1389,6 +1415,29 @@ impl App {
                     }
                     self.dirty |= topic::AGENDA | topic::VIEW;
                 }
+            }
+            Msg::Projects(p) => {
+                self.busy.0 = false;
+                if self.st.projects != p {
+                    self.st.projects = p;
+                    self.dirty |= topic::GITHUB;
+                }
+            }
+            Msg::Pulls(p) => {
+                self.busy.1 = false;
+                // Without a network the last answer is better than none.
+                if self.st.pulls != p && !(p == Pulls::Silent && matches!(self.st.pulls, Pulls::Here(_))) {
+                    self.st.pulls = p;
+                    self.dirty |= topic::GITHUB;
+                }
+            }
+            Msg::ChosenFolder(p) => {
+                self.set(move |c| {
+                    if !c.feeds.folders.contains(&p) {
+                        c.feeds.folders.push(p.clone());
+                    }
+                });
+                self.open(What::Settings(Page::Feeds), None, None);
             }
             Msg::Github(v) => {
                 st.github = v;
@@ -2093,6 +2142,10 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Github) => {
+                self.after(Tick::Projects, 0);
+                self.after(Tick::Pulls, 0);
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -2694,6 +2747,17 @@ impl App {
             self.later(Tick::Update, LOOK);
         } else if now.general.installs && !was.general.installs {
             self.later(Tick::Install, 1000);
+        }
+        if (&was.feeds.folders, was.feeds.projects) != (&now.feeds.folders, now.feeds.projects) {
+            self.st.projects = Default::default();
+            self.after(Tick::Projects, 0);
+        }
+        let shown = |c: &Config| c.bar.order.contains(&Island::Github);
+        if was.feeds.pulls != now.feeds.pulls {
+            self.st.pulls = Default::default();
+            self.after(Tick::Pulls, 0);
+        } else if shown(&now) && !shown(&was) {
+            self.after(Tick::Pulls, 0);
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();

@@ -11,6 +11,7 @@ use smooth_core::config::{Agents, Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
+use smooth_core::git;
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::release::{Note, Release, Version};
@@ -789,6 +790,21 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         plan("codex", "Codex", "Codex", vec![win("", 81.0, 9000, 18000), win("", 61.0, 2 * 86400, 7 * 86400)], 4000),
     ];
     st.found = crate::jobs::Found { t3: Some(2), claude: Some(Some(true)), antigravity: Some(2), ..Default::default() };
+    st.cfg.feeds.pulls = true;
+    let pull = |repo: &str, number, title: &str, asked, checks| git::Pull { repo: repo.into(), number, title: title.into(), url: "https://github.com".into(), asked, checks, ..Default::default() };
+    st.pulls = crate::jobs::Pulls::Here(vec![
+        pull("ada/engine", 42, "Read punched cards in any order", true, git::Checks::Passed),
+        pull("ada/notes", 7, "Numbers of Bernoulli, step by step", false, git::Checks::Failed),
+        git::Pull { review: git::Review::Approved, ..pull("ada/engine", 40, "A quieter mill", false, git::Checks::Running) },
+    ]);
+    let repo = |name: &str, state| git::Repo { name: name.into(), path: format!(r"C:\Code\{name}").into(), state };
+    let at = |branch: &str, changed, conflicts, server| Some(git::State { branch: branch.into(), changed, conflicts, server });
+    st.projects = crate::jobs::Projects::Here(vec![
+        repo("engine", at("quiet-mill", 3, 0, Some((2, 1)))),
+        repo("notes", at("main", 0, 0, Some((0, 0)))),
+        repo("loom", at("patterns", 1, 2, None)),
+        repo("sketches", at("main", 0, 0, None)),
+    ]);
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {

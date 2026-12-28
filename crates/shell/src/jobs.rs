@@ -4,6 +4,7 @@ use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
+use smooth_core::git;
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::quota;
@@ -64,6 +65,10 @@ pub enum Msg {
     /// What is in the linked calendars, how each of them is, and which round of asking that was.
     Events(Vec<Event>, Vec<Linked>, u64),
     Github(Vec<(Date, u8, u32)>),
+    Projects(Projects),
+    Pulls(Pulls),
+    /// A folder with projects in it was chosen.
+    ChosenFolder(String),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
@@ -547,6 +552,106 @@ pub fn github(link: &Link, user: &str) {
     });
 }
 
+/// A program that comes with others: on the path, or where its installer puts it.
+fn program(name: &str, usual: &[(&str, &str)]) -> Option<PathBuf> {
+    let on_path = std::env::var_os("PATH").into_iter().flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>());
+    let usual = usual.iter().filter_map(|(v, dir)| Some(PathBuf::from(std::env::var_os(v)?).join(dir)));
+    // Never the one in the folder we happen to be in.
+    on_path.filter(|d| d.is_absolute()).chain(usual).map(|d| d.join(name)).find(|p| p.is_file())
+}
+/// What is known about the projects on this computer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Projects {
+    #[default]
+    Looking,
+    /// Git is not installed.
+    NoGit,
+    Here(Vec<git::Repo>),
+}
+/// More than that nobody has open at once.
+const PROJECTS: usize = 8;
+/// Where people keep their projects, in their own folder.
+const USUAL: [&str; 12] = [r"source\repos", "repos", "projects", "code", "dev", "git", "src", "workspace", "github", r"Documents\GitHub", r"Documents\projects", "Desktop"];
+
+/// Looks for projects and asks Git about each. Nothing leaves this computer: how far the server is, is what Git knew last.
+pub fn projects(link: &Link, folders: &[String]) {
+    let (link, mut roots) = (link.clone(), folders.iter().map(PathBuf::from).collect::<Vec<_>>());
+    thread("projects", move || {
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            roots.extend(USUAL.iter().map(|d| PathBuf::from(&home).join(d)));
+        }
+        link.send(Msg::Projects(projects_in(&roots, &worked_in())));
+    });
+}
+fn projects_in(roots: &[PathBuf], seen: &[PathBuf]) -> Projects {
+    let Some(exe) = program("git.exe", &[("ProgramFiles", r"Git\cmd"), ("LOCALAPPDATA", r"Programs\Git\cmd")]) else {
+        return Projects::NoGit;
+    };
+    let ask = |path: PathBuf| {
+        let mut c = std::process::Command::new(&exe);
+        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+        if !git::harmless(&path) {
+            return git::Repo { name, state: None, path };
+        }
+        // Only looking: no locks, no questions, and nothing the project names for watching its files. Nor into the
+        // projects inside it, which have settings of their own.
+        c.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").args(["-c", "core.fsmonitor=false", "-C"]).arg(&path);
+        c.args(["status", "--porcelain=v2", "--branch", "--ignore-submodules=dirty"]);
+        let said = os::util::output_of(&mut c, Duration::from_secs(5)).filter(|o| o.1);
+        git::Repo { name, state: said.and_then(|o| git::state(&o.0)), path }
+    };
+    Projects::Here(git::projects(roots, seen, PROJECTS).into_iter().map(ask).collect())
+}
+/// The folders Claude Code worked in lately.
+fn worked_in() -> Vec<PathBuf> {
+    use std::io::Read;
+    let inside = |p: PathBuf| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path());
+    let mut dirs: Vec<_> = claude_projects().map(inside).into_iter().flatten().filter_map(|d| Some((age(&d)?, d))).collect();
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.0));
+    let newest = |d: PathBuf| inside(d).filter(|f| f.extension().is_some_and(|e| e == "jsonl")).filter_map(|f| Some((age(&f)?, f))).max();
+    let start = |f: PathBuf| {
+        let mut b = vec![];
+        std::fs::File::open(f).ok()?.take(64 << 10).read_to_end(&mut b).ok()?;
+        git::worked_in(&String::from_utf8_lossy(&b))
+    };
+    dirs.into_iter().take(20).filter_map(|d| start(newest(d.1)?.1)).collect()
+}
+
+/// What is known about pull requests.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Pulls {
+    #[default]
+    Asking,
+    /// `gh` is not installed.
+    NoGh,
+    /// It gave no answer: nobody has signed in, or there is no network.
+    Silent,
+    Here(Vec<git::Pull>),
+}
+/// Asks GitHub through `gh`, which has signed in by itself. Smooth never sees the token.
+pub fn pulls(link: &Link) {
+    let link = link.clone();
+    thread("pulls", move || {
+        let answer = match program("gh.exe", &[("ProgramFiles", "GitHub CLI"), ("LOCALAPPDATA", r"Programs\GitHub CLI"), ("LOCALAPPDATA", r"Microsoft\WinGet\Links")]) {
+            None => Pulls::NoGh,
+            Some(gh) => {
+                // It also calls it a failure when one organization of several wants another sign-in, and still says the rest.
+                let said = os::util::output_of(std::process::Command::new(gh).args(["api", "graphql", "-f", git::QUESTION]), Duration::from_secs(20));
+                said.and_then(|t| git::pulls(&t.0)).map_or(Pulls::Silent, Pulls::Here)
+            }
+        };
+        link.send(Msg::Pulls(answer));
+    });
+}
+pub fn choose_folder(link: &Link) {
+    let link = link.clone();
+    thread("folder", move || {
+        if let Some(p) = crate::pick::folder() {
+            link.send(Msg::ChosenFolder(p));
+        }
+    });
+}
+
 /// Where the status line command leaves what Claude Code told it.
 pub fn claude_file() -> PathBuf {
     data_dir().join("claude.json")
@@ -656,12 +761,16 @@ fn asked(kept: &Kept, older: Duration, ask: impl FnOnce() -> Vec<Plan>) -> Vec<P
     *kept = Some((Instant::now(), well, plans.clone()));
     plans
 }
+/// Where Claude Code keeps the logs of its sessions, a folder for each project.
+fn claude_projects() -> Option<PathBuf> {
+    let own = || Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".claude"));
+    Some(std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(own)?.join("projects"))
+}
 /// When Claude Code has run into a limit lately. The desktop app writes that down too, though never how much is left.
 fn claude_hits() -> Vec<quota::Hit> {
     use std::io::{Read, Seek, SeekFrom};
     static KEPT: Mutex<Vec<(PathBuf, i64, Vec<quota::Hit>)>> = Mutex::new(vec![]);
-    let Some(home) = std::env::var_os("USERPROFILE") else { return vec![] };
-    let root = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(home).join(".claude")).join("projects");
+    let Some(root) = claude_projects() else { return vec![] };
     let inside = |p: PathBuf| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path());
     // No limit lasts longer than a week.
     let since = os::util::now() - 7 * date::DAY;
@@ -856,5 +965,37 @@ mod asking {
         let plans = super::ask_claude(&exe);
         println!("{} {plans:?}", exe.display());
         assert!(plans[0].windows.len() >= 2 && plans[0].windows.iter().all(|w| w.resets_at > os::util::now()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn git_tells_how_a_project_stands() {
+        let Some(exe) = program("git.exe", &[("ProgramFiles", r"Git\cmd")]) else { return };
+        let root = std::env::temp_dir().join(format!("smooth-projects-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("lịch âm");
+        std::fs::create_dir_all(&dir).unwrap();
+        let run = |args: &[&str]| assert!(std::process::Command::new(&exe).arg("-C").arg(&dir).args(args).output().unwrap().status.success(), "{args:?}");
+        run(&["init", "-q"]);
+        run(&["checkout", "-q", "-b", "nhánh"]);
+        std::fs::write(dir.join("a.txt"), "a").unwrap();
+        run(&["add", "."]);
+        run(&["-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q", "-m", "a"]);
+        let look = || match projects_in(std::slice::from_ref(&root), &[]) {
+            Projects::Here(v) if v.len() == 1 && v[0].name == "lịch âm" => v[0].state.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(look(), Some(git::State { branch: "nhánh".into(), ..Default::default() }));
+        std::fs::write(dir.join("a.txt"), "changed").unwrap();
+        std::fs::write(dir.join("b.txt"), "b").unwrap();
+        assert_eq!(look().unwrap().changed, 2);
+        // It would run a program of the project now, so it is left alone.
+        run(&["config", "filter.x.clean", "git --version"]);
+        assert_eq!(look(), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

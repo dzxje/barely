@@ -458,6 +458,21 @@ impl App {
                     util::open(&u);
                 });
             }
+            Act::AddFolder => {
+                self.close(false);
+                jobs::choose_folder(&self.link);
+            }
+            Act::Terminal(p) => {
+                self.expect();
+                self.close(false);
+                self.make_way(at.slot);
+                // It gets the folder as its own, not as an argument, where some characters would mean something else.
+                util::thread("terminal", move || {
+                    use std::os::windows::process::CommandExt;
+                    let own = windows::Win32::System::Threading::CREATE_NEW_CONSOLE.0;
+                    let _ = std::process::Command::new("powershell.exe").arg("-NoLogo").current_dir(p).creation_flags(own).spawn();
+                });
+            }
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);
