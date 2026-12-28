@@ -379,6 +379,12 @@ pub struct Games {
 #[serde(default)]
 pub struct Feeds {
     pub github: String,
+    /// Look for projects kept with Git while the panel that shows them is open.
+    pub projects: bool,
+    /// More folders to look into for them.
+    pub folders: Vec<String>,
+    /// Ask `gh` for pull requests.
+    pub pulls: bool,
     pub calendars: Vec<String>,
     /// Databases of Notion that are not to be seen, by their ids.
     pub notion_hidden: Vec<String>,
@@ -504,7 +510,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], notion_hidden: vec![], clipboard: true }
+        Self { github: String::new(), projects: true, folders: vec![], pulls: false, calendars: vec![], notion_hidden: vec![], clipboard: true }
     }
 }
 

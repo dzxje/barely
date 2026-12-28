@@ -498,6 +498,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.add(8.0, |ui, r| ui.p.fill(r.center(8.0, 8.0), 2.5, level_color(&c, level)));
                 f.gap(if i > 0 { 3.0 } else { 0.0 });
             }
+            // Pull requests that wait for the user.
+            if let Some(n) = st.pulls_waiting().filter(|n| *n > 0) {
+                f.gap(7.0);
+                f.icon(g::BELL, 11.0, c.warn);
+                f.gap(3.0);
+                f.text(&n.to_string(), 12.0, 600, c.text);
+            }
         }
         Island::ScreenTime => {
             for (id, _) in st.screen.top(day, 3) {

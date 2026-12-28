@@ -571,6 +571,18 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+            l.toggle(tr("Pull requests"), tr("Asks gh, the program of GitHub, which has to be signed in"), cfg.feeds.pulls, |c| c.feeds.pulls ^= true);
+            l.section(tr("Projects"));
+            l.toggle(tr("Show projects kept with Git"), tr("In the panel of GitHub, and only while it is open"), cfg.feeds.projects, |c| c.feeds.projects ^= true);
+            if cfg.feeds.projects {
+                for f in &cfg.feeds.folders {
+                    let gone = f.clone();
+                    l.button(f, "", tr("Remove"), Act::Set(Rc::new(move |c| c.feeds.folders.retain(|x| *x != gone))));
+                }
+                l.button(tr("Look into another folder"), tr("The usual ones and those Claude Code worked in are found by themselves"), tr("Choose"), Act::AddFolder);
+            }
+            let on = cfg.bar.order.contains(&Island::Github);
+            l.switch(tr("Show this island"), "GitHub", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Github) } else { c.bar.order.push(Island::Github) })));
         }
         Page::Privacy => {
             l.section(tr("What stays here"));
@@ -578,7 +590,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(tr("New versions, by asking GitHub, and AI limits, by asking claude and agy if they are on this computer; you can switch both off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, Notion if you link it, public contributions from GitHub. Web searches open in your browser."));
+            l.note(tr("New versions, by asking GitHub, and AI limits, by asking claude and agy if they are on this computer; you can switch both off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, Notion if you link it, public contributions and your pull requests from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

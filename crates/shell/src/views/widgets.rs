@@ -1,9 +1,11 @@
 //! The panels that open above the smaller islands.
 use super::bar::*;
+use crate::jobs::{Projects, Pulls};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
 use smooth_core::date::{Date, DAY};
+use smooth_core::git::{Checks, Pull, Repo, Review};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
@@ -32,7 +34,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() && !silent(st) { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
-            Island::Github => (400.0, 260.0),
+            Island::Github => (400.0, (PAD * 2.0 + 34.0 + graph_height(st) + code_height(st)).min(max).min(720.0)),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -460,35 +462,172 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
 }
 
+/// How high the calendar of contributions is with all around it, or what stands in place of it.
+fn graph_height(st: &State) -> f32 {
+    if st.cfg.feeds.github.is_empty() || st.github.is_empty() {
+        52.0
+    } else {
+        56.0 + 12.0 + 7.0 * CELL + 13.0
+    }
+}
+const WEEKS: i64 = 24;
+const CELL: f32 = (400.0 - 2.0 * PAD + 3.0) / WEEKS as f32;
+
 fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let user = &st.cfg.feeds.github;
     title(ui, &mut a, "GitHub", user);
-    if user.is_empty() || st.github.is_empty() {
-        ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
-        ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
+    a.cut_top(4.0);
+    let mut q = a.cut_top(graph_height(st));
+    if user.is_empty() {
+        says(ui, &mut q, (tr("Whose contributions?"), Some((tr("Open settings"), Act::Open(What::Settings(Page::Feeds))))));
+    } else if st.github.is_empty() {
+        says(ui, &mut q, (tr("Nothing to show yet"), None));
+    } else {
+        let today = st.today();
+        let sum = |n: i64| st.github.iter().filter(|d| d.0 > today.add(-n) && d.0 <= today).map(|d| d.2 as u64).sum::<u64>();
+        let row = q.cut_top(56.0).columns(3, 8.0);
+        for (r, (l, v)) in row.into_iter().zip([(tr("Today"), sum(1)), (tr("Week"), sum(7)), (tr("Streak"), streak(st, today))]) {
+            ui.card(r);
+            ui.text(&v.to_string(), rect(r.x + 13.0, r.y + 7.0, r.w - 20.0, 24.0), 18.0, 600, c.text);
+            ui.text(l, rect(r.x + 13.0, r.y + 31.0, r.w - 20.0, 16.0), 11.5, 400, c.dim);
+        }
+        q.cut_top(12.0);
+        let first = today.week_start(st.cfg.general.week_starts_monday).add(-(WEEKS - 1) * 7);
+        for d in &st.github {
+            let n = d.0.days() - first.days();
+            if n >= 0 && d.0 <= today {
+                ui.p.fill(rect(q.x + (n / 7) as f32 * CELL, q.y + (n % 7) as f32 * CELL, CELL - 3.0, CELL - 3.0), 3.4, level_color(&c, d.1));
+            }
+        }
+        let area = rect(q.x, q.y, q.w, 7.0 * CELL);
+        ui.spot(area, tr("Open profile"), 6.0, Act::Url(format!("https://github.com/{user}"))).glow = None;
+    }
+    ui.out.body = Some((a, code_height(st)));
+}
+
+const PULL: f32 = 50.0;
+const HEADING: f32 = 30.0;
+/// A sentence, and the button that follows from it.
+type Says = (&'static str, Option<(&'static str, Act)>);
+fn says(ui: &mut Ui, a: &mut Rect, (what, act): Says) {
+    let mut r = a.cut_top(44.0);
+    r.cut_bottom(6.0);
+    ui.card(r);
+    if let Some((name, act)) = act {
+        let w = ui.p.measure(name, 13.0, 600) + 28.0;
+        ui.button(r.cut_right(w + 5.0).center(w, 28.0), None, name, Kind::Quiet, act);
+    }
+    ui.text(what, r.inset(13.0, 0.0), 12.5, 400, ui.c.dim);
+}
+/// What stands in place of the pull requests while there are none to show.
+fn no_pulls(st: &State) -> Option<Says> {
+    if !st.cfg.feeds.pulls {
+        return Some((tr("Yours, and those that wait for your review"), Some((tr("Show"), Act::Set(std::rc::Rc::new(|c| c.feeds.pulls = true))))));
+    }
+    match &st.pulls {
+        Pulls::Asking => Some((tr("Asking GitHub…"), None)),
+        Pulls::NoGh => Some((tr("Needs GitHub CLI, signed in"), Some((tr("Get it"), Act::Url("https://cli.github.com".into()))))),
+        Pulls::Silent => Some((tr("No answer. Sign in once: gh auth login"), Some((tr("Terminal"), Act::Terminal(std::env::var_os("USERPROFILE").unwrap_or_default().into()))))),
+        Pulls::Here(v) if v.is_empty() => Some((tr("None are open"), None)),
+        Pulls::Here(_) => None,
+    }
+}
+fn no_projects(st: &State) -> Option<Says> {
+    match &st.projects {
+        Projects::Looking => Some((tr("Looking for projects…"), None)),
+        Projects::NoGit => Some((tr("Git is not installed"), Some((tr("Get it"), Act::Url("https://git-scm.com/download/win".into()))))),
+        Projects::Here(v) if v.is_empty() => Some((tr("No projects found"), Some((tr("Add a folder"), Act::AddFolder)))),
+        Projects::Here(_) => None,
+    }
+}
+fn code_height(st: &State) -> f32 {
+    let list = |says: bool, n: usize| HEADING + if says { 44.0 } else { n as f32 * PULL } + 8.0;
+    let pulls = if let Pulls::Here(v) = &st.pulls { v.len() } else { 0 };
+    let projects = if let Projects::Here(v) = &st.projects { v.len() } else { 0 };
+    list(no_pulls(st).is_some(), pulls) + if st.cfg.feeds.projects { list(no_projects(st).is_some(), projects) } else { 0.0 }
+}
+/// Pull requests and projects, below the contributions.
+fn code(ui: &mut Ui, mut a: Rect) {
+    let st = ui.st;
+    ui.text(tr("Pull requests"), a.cut_top(HEADING), 12.5, 600, ui.c.dim);
+    match (no_pulls(st), &st.pulls) {
+        (Some(s), _) => says(ui, &mut a, s),
+        (None, Pulls::Here(v)) => v.iter().for_each(|p| pull(ui, a.cut_top(PULL), p)),
+        _ => {}
+    }
+    a.cut_top(8.0);
+    if !st.cfg.feeds.projects {
         return;
     }
-    let today = st.today();
-    let sum = |n: i64| st.github.iter().filter(|d| d.0 > today.add(-n) && d.0 <= today).map(|d| d.2 as u64).sum::<u64>();
-    let row = a.cut_top(56.0).columns(3, 8.0);
-    for (r, (l, v)) in row.into_iter().zip([(tr("Today"), sum(1)), (tr("Week"), sum(7)), (tr("Streak"), streak(st, today))]) {
-        ui.card(r);
-        ui.text(&v.to_string(), rect(r.x + 13.0, r.y + 7.0, r.w - 20.0, 24.0), 18.0, 600, c.text);
-        ui.text(l, rect(r.x + 13.0, r.y + 31.0, r.w - 20.0, 16.0), 11.5, 400, c.dim);
+    ui.text(tr("Projects"), a.cut_top(HEADING), 12.5, 600, ui.c.dim);
+    match (no_projects(st), &st.projects) {
+        (Some(s), _) => says(ui, &mut a, s),
+        (None, Projects::Here(v)) => v.iter().for_each(|p| project(ui, a.cut_top(PULL), p)),
+        _ => {}
     }
-    a.cut_top(12.0);
-    let weeks = 24;
-    let first = today.week_start(st.cfg.general.week_starts_monday).add(-(weeks - 1) * 7);
-    let cell = (a.w + 3.0) / weeks as f32;
-    for d in &st.github {
-        let n = d.0.days() - first.days();
-        if n >= 0 && d.0 <= today {
-            ui.p.fill(rect(a.x + (n / 7) as f32 * cell, a.y + (n % 7) as f32 * cell, cell - 3.0, cell - 3.0), 3.4, level_color(&c, d.1));
-        }
+}
+/// A line with a dot, a title and what there is to say about it.
+fn line(ui: &mut Ui, r: Rect, dot: smooth_core::color::Color, title: &str, sub: &str) {
+    ui.p.circle(r.x + 12.0, r.y + 14.0, 4.0, dot);
+    ui.text(title, rect(r.x + 26.0, r.y + 4.0, r.w - 30.0, 20.0), 13.5, 600, ui.c.text);
+    ui.text(sub, rect(r.x + 26.0, r.y + 24.0, r.w - 30.0, 17.0), 12.0, 400, ui.c.dim);
+}
+fn pull(ui: &mut Ui, r: Rect, p: &Pull) {
+    let c = ui.c;
+    let mut sub = vec![format!("{} #{}", p.repo, p.number)];
+    let mut say = |yes: bool, what: &str| yes.then(|| sub.push(what.into()));
+    say(p.asked, tr("wants your review"));
+    say(p.draft, tr("draft"));
+    say(p.review == Review::Changes, tr("changes wanted"));
+    say(p.review == Review::Approved, tr("approved"));
+    say(p.checks == Checks::Failed, tr("checks failed"));
+    say(p.checks == Checks::Running, tr("checks running"));
+    let dot = match p.checks {
+        Checks::Failed => c.bad,
+        _ if p.waits() => c.warn,
+        Checks::Passed => c.good,
+        Checks::Running => c.accent,
+        Checks::None => c.faint,
+    };
+    ui.spot(rect(r.x, r.y, r.w, r.h - 4.0), &format!("{}, {}", p.title, sub.join(", ")), 12.0, Act::Url(p.url.clone()));
+    line(ui, r, dot, &p.title, &sub.join(" · "));
+}
+/// How a project stands, and whether there is something to do.
+fn standing(p: &Repo) -> (String, bool) {
+    let Some(s) = &p.state else { return (tr("Its state is not known").into(), false) };
+    let mut v = vec![];
+    if s.conflicts > 0 {
+        v.push(plural(s.conflicts, "conflict", "conflicts"));
     }
-    let area = rect(a.x, a.y, a.w, 7.0 * cell);
-    ui.spot(area, tr("Open profile"), 6.0, Act::Url(format!("https://github.com/{user}"))).glow = None;
+    if s.changed > 0 {
+        v.push(plural(s.changed, "change", "changes"));
+    }
+    if let Some((ahead, behind)) = s.server {
+        v.extend((ahead > 0).then(|| tr("{} to push").replace("{}", &ahead.to_string())));
+        v.extend((behind > 0).then(|| tr("{} to pull").replace("{}", &behind.to_string())));
+    }
+    let busy = !v.is_empty();
+    if !busy {
+        v.push(if s.server.is_some() { tr("up to date") } else { tr("nothing to commit") }.into());
+    }
+    v.insert(0, s.branch.clone());
+    (v.join(" · "), busy)
+}
+fn project(ui: &mut Ui, mut r: Rect, p: &Repo) {
+    let c = ui.c;
+    let (sub, busy) = standing(p);
+    let button = rect(r.right() - 38.0, r.y + 6.0, 34.0, 34.0);
+    let dot = match &p.state {
+        Some(s) if s.conflicts > 0 => c.bad,
+        Some(_) if busy => c.warn,
+        Some(_) => c.good,
+        None => c.faint,
+    };
+    r.cut_right(42.0);
+    ui.spot(rect(r.x, r.y, r.w, r.h - 4.0), &format!("{}, {sub}", p.name), 12.0, Act::Url(p.path.to_string_lossy().into_owned()));
+    line(ui, r, dot, &p.name, &sub);
+    ui.icon_button(button, g::TERMINAL, tr("Open a terminal here"), Act::Terminal(p.path.clone()));
 }
 fn streak(st: &State, today: Date) -> u64 {
     let n = |d: Date| st.github.iter().find(|x| x.0 == d).map_or(0, |x| x.2);
@@ -633,6 +772,9 @@ pub fn body(ui: &mut Ui, w: &What) {
             silence(ui, rect(r.x, r.y, r.w, r.h - 10.0));
         }
         return;
+    }
+    if *w == What::Widget(Island::Github) {
+        return code(ui, a);
     }
     if *w != What::Widget(Island::Wallpaper) {
         return;

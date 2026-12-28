@@ -360,6 +360,10 @@ pub enum Act {
     LookForUpdate,
     Update,
     ColorPicker,
+    /// Choose a folder to look into for projects.
+    AddFolder,
+    /// Open a terminal in this folder.
+    Terminal(std::path::PathBuf),
     Quit,
     RestartExplorer,
 }
@@ -564,6 +568,8 @@ pub struct State {
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
+    pub projects: crate::jobs::Projects,
+    pub pulls: crate::jobs::Pulls,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
@@ -681,6 +687,8 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             github: vec![],
+            projects: Default::default(),
+            pulls: Default::default(),
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
@@ -827,6 +835,13 @@ impl State {
             Pill::Media
         } else {
             Pill::Idle
+        }
+    }
+    /// How many pull requests wait for the user, once that is known.
+    pub fn pulls_waiting(&self) -> Option<usize> {
+        match &self.pulls {
+            crate::jobs::Pulls::Here(v) if self.cfg.feeds.pulls => Some(v.iter().filter(|p| p.waits()).count()),
+            _ => None,
         }
     }
     /// T3 Code, if it is installed.
