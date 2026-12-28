@@ -625,7 +625,8 @@ fn project(ui: &mut Ui, mut r: Rect, p: &Repo) {
         None => c.faint,
     };
     r.cut_right(42.0);
-    ui.spot(rect(r.x, r.y, r.w, r.h - 4.0), &format!("{}, {sub}", p.name), 12.0, Act::Url(p.path.to_string_lossy().into_owned()));
+    // The end says that it is a folder: a program beside it may have the same name.
+    ui.spot(rect(r.x, r.y, r.w, r.h - 4.0), &format!("{}, {sub}", p.name), 12.0, Act::Url(format!(r"{}\", p.path.to_string_lossy())));
     line(ui, r, dot, &p.name, &sub);
     ui.icon_button(button, g::TERMINAL, tr("Open a terminal here"), Act::Terminal(p.path.clone()));
 }
