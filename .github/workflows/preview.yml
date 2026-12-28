@@ -3,7 +3,7 @@ on:
   push:
     branches: ["preview*"]
 permissions:
-  contents: read
+  contents: write
 jobs:
   look:
     runs-on: windows-latest
@@ -50,3 +50,10 @@ jobs:
         with:
           name: look
           path: out
+      - if: always()
+        name: Pictures where they can be read
+        shell: bash
+        run: |
+          mkdir ../shown && cp -r out/. ../shown && cd ../shown && git init -q -b preview-out && git add -A
+          git -c user.name=preview -c user.email=preview@users.noreply.github.com commit -qm "Pictures of ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview-out
